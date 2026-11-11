@@ -1,0 +1,14 @@
+{
+  "name": "tabsound",
+  "version": "0.1.0-dev",
+  "private": true,
+  "description": "TabSound - Per-Tab Volume Controller Chrome & Edge Extension (Manifest V3)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  }
+}
