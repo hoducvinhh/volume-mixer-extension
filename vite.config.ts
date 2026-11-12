@@ -34,5 +34,26 @@ function extensionHtmlLayout(): Plugin {
 const rootDir = import.meta.dirname;
 
 export default defineConfig({
+  base: "/",
   plugins: [react(), extensionHtmlLayout()],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    sourcemap: false,
+    rollupOptions: {
+      input: {
+        "service-worker": resolve(rootDir, "src/background/service-worker.ts"),
+        offscreen: resolve(rootDir, "src/offscreen/offscreen.html"),
+        controller: resolve(rootDir, "src/controller/index.html"),
+      },
+      output: {
+        entryFileNames: (chunkInfo) =>
+          chunkInfo.name === "service-worker"
+            ? "service-worker.js"
+            : "assets/[name]-[hash].js",
+        chunkFileNames: "assets/[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash].[ext]",
+      },
+    },
+  },
 });
