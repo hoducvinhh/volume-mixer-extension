@@ -87,3 +87,32 @@ export function getErrorInfo(code: ErrorCode, overrideMessage?: string): ErrorIn
     message: overrideMessage ?? entry.message,
     recoverable: entry.recoverable,
   };
+}
+
+export function toErrorInfo(error: unknown, fallbackCode: ErrorCode = "UNKNOWN_ERROR"): ErrorInfo {
+  if (error instanceof TabSoundError) {
+    return {
+      code: error.code,
+      message: error.message,
+      recoverable: error.recoverable,
+    };
+  }
+
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    if (error.name === "NotAllowedError" || msg.includes("permission") || msg.includes("active tab")) {
+      return getErrorInfo("STREAM_ID_FAILED");
+    }
+    if (error.name === "NotSupportedError" || msg.includes("drm") || msg.includes("protected")) {
+      return getErrorInfo("DRM_OR_PROTECTED_AUDIO");
+    }
+    if (msg.includes("offscreen")) {
+      return getErrorInfo("OFFSCREEN_CREATE_FAILED");
+    }
+    if (msg.includes("suspended")) {
+      return getErrorInfo("AUDIO_CONTEXT_SUSPENDED");
+    }
+  }
+
+  return getErrorInfo(fallbackCode);
+}
