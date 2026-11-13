@@ -19,3 +19,21 @@ export const STORAGE_KEYS = {
   CONTROLLER_WINDOW_ID: "controllerWindowId",
   SELECTED_TAB_ID: "selectedTabId",
 } as const;
+
+export const UNSUPPORTED_URL_PREFIXES = [
+  "chrome://",
+  "edge://",
+  "chrome-extension://",
+  "extension://",
+  "about:",
+  "view-source:",
+  "devtools://",
+  "data:",
+  "javascript:",
+] as const;
+
+export const UNSUPPORTED_STORE_PREFIXES = [
+  "https://chrome.google.com/webstore",
+  "https://chromewebstore.google.com",
+  "https://microsoftedge.microsoft.com/addons",
+] as const;
