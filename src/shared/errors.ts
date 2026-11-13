@@ -63,3 +63,27 @@ export const ERROR_CATALOG: Record<ErrorCode, { message: string; recoverable: bo
     recoverable: true,
   },
 };
+
+/**
+ * Typed domain error carrying a stable ErrorCode and recoverability hint.
+ */
+export class TabSoundError extends Error {
+  readonly code: ErrorCode;
+  readonly recoverable: boolean;
+
+  constructor(code: ErrorCode, customMessage?: string) {
+    const entry = ERROR_CATALOG[code];
+    super(customMessage ?? entry.message);
+    this.name = "TabSoundError";
+    this.code = code;
+    this.recoverable = entry.recoverable;
+  }
+}
+
+export function getErrorInfo(code: ErrorCode, overrideMessage?: string): ErrorInfo {
+  const entry = ERROR_CATALOG[code];
+  return {
+    code,
+    message: overrideMessage ?? entry.message,
+    recoverable: entry.recoverable,
+  };
