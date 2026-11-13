@@ -23,3 +23,26 @@ export interface TabAudioState {
   errorCode?: ErrorCode;
   errorMessage?: string;
 }
+
+export interface PipelineStatusInfo {
+  tabId: number;
+  volume: number;
+  isMuted: boolean;
+  lastNonZeroVolume: number;
+  status: CaptureStatus;
+  hasAudioTrack: boolean;
+  audioContextState: AudioContextState;
+}
+
+export interface SessionSnapshot {
+  tabAudioStates: Record<string, TabAudioState>;
+  controllerWindowId: number | null;
+  selectedTabId: number | null;
+}
+
+export interface TabMetadata {
+  tabId: number;
+  title?: string;
+  url?: string;
+  faviconUrl?: string;
+}
