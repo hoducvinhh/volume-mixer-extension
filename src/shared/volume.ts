@@ -24,3 +24,27 @@ const VALID_TRANSITIONS: Record<CaptureStatus, ReadonlySet<CaptureStatus>> = {
 export function canTransitionStatus(from: CaptureStatus, to: CaptureStatus): boolean {
   return VALID_TRANSITIONS[from].has(to);
 }
+
+/**
+ * Converts a 0..200 percentage into a Web Audio GainNode scalar (0.0..2.0).
+ * Rejects out-of-range or non-finite values.
+ */
+export function volumePercentToGain(volumePercent: number): number {
+  if (!Number.isFinite(volumePercent) || volumePercent < MIN_VOLUME || volumePercent > MAX_VOLUME) {
+    throw new TabSoundError(
+      "INVALID_PAYLOAD",
+      `Volume must be between ${MIN_VOLUME} and ${MAX_VOLUME}, received ${volumePercent}.`,
+    );
+  }
+  return volumePercent / 100;
+}
+
+/**
+ * Clamps and rounds an arbitrary numeric volume input to the integer range 0..200.
+ */
+export function clampVolumePercent(volumePercent: number): number {
+  if (!Number.isFinite(volumePercent)) {
+    return DEFAULT_VOLUME;
+  }
+  return Math.round(Math.min(MAX_VOLUME, Math.max(MIN_VOLUME, volumePercent)));
+}
