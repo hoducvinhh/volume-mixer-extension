@@ -103,3 +103,12 @@ export function applyMuteTransition(
     status: "ACTIVE",
   };
 }
+
+export function applyResetTransition(): VolumeStateFields {
+  return {
+    volume: DEFAULT_VOLUME,
+    isMuted: false,
+    lastNonZeroVolume: DEFAULT_VOLUME,
+    status: "ACTIVE",
+  };
+}
