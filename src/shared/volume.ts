@@ -48,3 +48,31 @@ export function clampVolumePercent(volumePercent: number): number {
   }
   return Math.round(Math.min(MAX_VOLUME, Math.max(MIN_VOLUME, volumePercent)));
 }
+
+export function resolveEffectiveStatus(volume: number, isMuted: boolean): "ACTIVE" | "MUTED" {
+  return isMuted || volume === 0 ? "MUTED" : "ACTIVE";
+}
+
+export function applyVolumeTransition(
+  current: Pick<VolumeStateFields, "volume" | "isMuted" | "lastNonZeroVolume">,
+  nextVolume: number,
+): VolumeStateFields {
+  if (!Number.isFinite(nextVolume) || nextVolume < MIN_VOLUME || nextVolume > MAX_VOLUME) {
+    throw new TabSoundError("INVALID_PAYLOAD");
+  }
+  const normalized = Math.round(nextVolume);
+  const fallbackLast = current.lastNonZeroVolume > 0 ? current.lastNonZeroVolume : DEFAULT_VOLUME;
+
+  if (normalized === 0) {
+    return {
+      volume: 0,
+      isMuted: true,
+      lastNonZeroVolume: current.volume > 0 ? current.volume : fallbackLast,
+      status: "MUTED",
+    };
+  }
+
+  return {
+    volume: normalized,
+    isMuted: false,
+    lastNonZeroVolume: normalized,
