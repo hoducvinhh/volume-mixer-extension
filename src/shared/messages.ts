@@ -167,3 +167,48 @@ export type ServiceWorkerIncomingMessage =
   | CaptureStartedEvent
   | CaptureFailedEvent
   | PipelineEndedEvent;
+
+// Service Worker -> Controller UI events
+export interface SelectTabEvent {
+  target: "controller";
+  type: "SELECT_TAB";
+  requestId: string;
+  tabId: number;
+  state: TabAudioState;
+}
+
+export interface TabStateUpdatedEvent {
+  target: "controller";
+  type: "TAB_STATE_UPDATED";
+  requestId: string;
+  state: TabAudioState;
+}
+
+export type ControllerIncomingMessage = SelectTabEvent | TabStateUpdatedEvent;
+
+export type RuntimeMessage =
+  | OffscreenCommandMessage
+  | ServiceWorkerIncomingMessage
+  | ControllerIncomingMessage;
+
+let fallbackCounter = 0;
+
+export function createRequestId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  fallbackCounter += 1;
+  return `req-${Date.now()}-${fallbackCounter}`;
+}
+
+export function okResult<T>(requestId: string, data: T): CommandSuccess<T> {
+  return { ok: true, requestId, data };
+}
+
+export function failResult(
+  requestId: string,
+  errorCode: ErrorCode,
+  message: string,
+): CommandFailure {
+  return { ok: false, requestId, errorCode, message };
+}
