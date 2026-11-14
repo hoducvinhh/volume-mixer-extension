@@ -80,3 +80,90 @@ export type OffscreenCommandMessage =
   | OffscreenStopCaptureMessage
   | GetPipelineStatusMessage
   | OffscreenResumeAudioContextMessage;
+
+// UI / Offscreen -> Service Worker messages
+export interface UiSetVolumeMessage {
+  target: "service-worker";
+  type: "SET_VOLUME";
+  requestId: string;
+  tabId: number;
+  volume: number;
+}
+
+export interface UiSetMuteMessage {
+  target: "service-worker";
+  type: "SET_MUTE";
+  requestId: string;
+  tabId: number;
+  muted: boolean;
+}
+
+export interface UiResetVolumeMessage {
+  target: "service-worker";
+  type: "RESET_VOLUME";
+  requestId: string;
+  tabId: number;
+}
+
+export interface UiStopCaptureMessage {
+  target: "service-worker";
+  type: "STOP_CAPTURE";
+  requestId: string;
+  tabId: number;
+}
+
+export interface UiResumeAudioContextMessage {
+  target: "service-worker";
+  type: "RESUME_AUDIO_CONTEXT";
+  requestId: string;
+  tabId: number;
+}
+
+export interface GetControllerStateMessage {
+  target: "service-worker";
+  type: "GET_CONTROLLER_STATE";
+  requestId: string;
+  tabId?: number;
+}
+
+export interface RetryCaptureMessage {
+  target: "service-worker";
+  type: "RETRY_CAPTURE";
+  requestId: string;
+  tabId: number;
+}
+
+export interface CaptureStartedEvent {
+  target: "service-worker";
+  type: "CAPTURE_STARTED";
+  requestId: string;
+  pipeline: PipelineStatusInfo;
+}
+
+export interface CaptureFailedEvent {
+  target: "service-worker";
+  type: "CAPTURE_FAILED";
+  requestId: string;
+  tabId: number;
+  errorCode: ErrorCode;
+  message: string;
+}
+
+export interface PipelineEndedEvent {
+  target: "service-worker";
+  type: "PIPELINE_ENDED";
+  requestId: string;
+  tabId: number;
+}
+
+export type ServiceWorkerIncomingMessage =
+  | UiSetVolumeMessage
+  | UiSetMuteMessage
+  | UiResetVolumeMessage
+  | UiStopCaptureMessage
+  | UiResumeAudioContextMessage
+  | GetControllerStateMessage
+  | RetryCaptureMessage
+  | CaptureStartedEvent
+  | CaptureFailedEvent
+  | PipelineEndedEvent;
