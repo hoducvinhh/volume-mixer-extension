@@ -76,3 +76,30 @@ export function applyVolumeTransition(
     volume: normalized,
     isMuted: false,
     lastNonZeroVolume: normalized,
+    status: "ACTIVE",
+  };
+}
+
+export function applyMuteTransition(
+  current: Pick<VolumeStateFields, "volume" | "isMuted" | "lastNonZeroVolume">,
+  muted: boolean,
+): VolumeStateFields {
+  const fallbackLast = current.lastNonZeroVolume > 0 ? current.lastNonZeroVolume : DEFAULT_VOLUME;
+
+  if (muted) {
+    return {
+      volume: 0,
+      isMuted: true,
+      lastNonZeroVolume: current.volume > 0 ? current.volume : fallbackLast,
+      status: "MUTED",
+    };
+  }
+
+  const restored = current.volume > 0 ? current.volume : fallbackLast;
+  return {
+    volume: restored,
+    isMuted: false,
+    lastNonZeroVolume: restored,
+    status: "ACTIVE",
+  };
+}
