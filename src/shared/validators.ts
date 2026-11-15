@@ -71,3 +71,48 @@ export function sanitizeTabUrlForDisplay(url?: string): string | undefined {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function validateOffscreenMessage(raw: unknown): OffscreenCommandMessage | null {
+  if (!isPlainObject(raw) || raw.target !== "offscreen" || !isNonEmptyString(raw.requestId)) {
+    return null;
+  }
+
+  switch (raw.type) {
+    case "START_CAPTURE":
+      if (
+        isValidTabId(raw.tabId) &&
+        isNonEmptyString(raw.streamId) &&
+        isValidVolume(raw.initialVolume)
+      ) {
+        return raw as unknown as OffscreenCommandMessage;
+      }
+      return null;
+    case "SET_VOLUME":
+      if (isValidTabId(raw.tabId) && isValidVolume(raw.volume)) {
+        return raw as unknown as OffscreenCommandMessage;
+      }
+      return null;
+    case "SET_MUTE":
+      if (isValidTabId(raw.tabId) && typeof raw.muted === "boolean") {
+        return raw as unknown as OffscreenCommandMessage;
+      }
+      return null;
+    case "RESET_VOLUME":
+    case "STOP_CAPTURE":
+    case "RESUME_AUDIO_CONTEXT":
+      if (isValidTabId(raw.tabId)) {
+        return raw as unknown as OffscreenCommandMessage;
+      }
+      return null;
+    case "GET_PIPELINE_STATUS":
+      if (raw.tabId === undefined || isValidTabId(raw.tabId)) {
+        return raw as unknown as OffscreenCommandMessage;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
