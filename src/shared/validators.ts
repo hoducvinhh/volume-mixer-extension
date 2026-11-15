@@ -23,3 +23,29 @@ export function isValidVolume(value: unknown): value is number {
 export function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
+
+export function isSupportedTabUrl(
+  url?: string,
+  incognito?: boolean,
+): { supported: boolean; reason?: ErrorCode } {
+  if (incognito) {
+    return { supported: false, reason: "INCOGNITO_UNSUPPORTED" };
+  }
+  if (!url || url.trim().length === 0) {
+    return { supported: false, reason: "UNSUPPORTED_URL" };
+  }
+
+  const normalized = url.trim().toLowerCase();
+  for (const prefix of UNSUPPORTED_URL_PREFIXES) {
+    if (normalized.startsWith(prefix)) {
+      return { supported: false, reason: "UNSUPPORTED_URL" };
+    }
+  }
+  for (const prefix of UNSUPPORTED_STORE_PREFIXES) {
+    if (normalized.startsWith(prefix)) {
+      return { supported: false, reason: "UNSUPPORTED_URL" };
+    }
+  }
+
+  return { supported: true };
+}
