@@ -86,10 +86,45 @@ export class TabAudioPipeline {
 
       createdSource.connect(createdGain);
       createdGain.connect(context.destination);
-    } catch {
+
+      const pipeline = new TabAudioPipeline({
+        tabId,
+        context,
+        stream,
+        source: createdSource,
+        gainNode: createdGain,
+        volume: transition.volume,
+        isMuted: transition.isMuted,
+        lastNonZeroVolume: transition.lastNonZeroVolume,
+        hasAudioTrack,
+      });
+
+      if (onEnded) {
+        for (const track of audioTracks) {
+          const handler = () => {
+            if (!pipeline.disposed) {
+              onEnded(tabId);
+            }
+          };
+          track.addEventListener("ended", handler, { once: true });
+          pipeline.trackListeners.push({ track, handler });
+        }
+      }
+
+      return pipeline;
+    } catch (error) {
+      try {
+        source?.disconnect();
+      } catch {
+        // Ignore disconnect error on partial setup.
+      }
+      try {
+        gainNode?.disconnect();
+      } catch {
+        // Ignore disconnect error on partial setup.
+      }
       stopStreamTracks(stream);
-      throw new Error('setup failed');
+      throw error;
     }
-    return undefined as unknown as TabAudioPipeline;
   }
 }
