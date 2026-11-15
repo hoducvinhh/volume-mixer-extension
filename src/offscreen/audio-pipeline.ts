@@ -34,4 +34,62 @@ export class TabAudioPipeline {
   private isMuted: boolean;
   private lastNonZeroVolume: number;
   private disposed = false;
+
+  private constructor(params: {
+    tabId: number;
+    context: AudioContext;
+    stream: MediaStream;
+    source: MediaStreamAudioSourceNode;
+    gainNode: GainNode;
+    volume: number;
+    isMuted: boolean;
+    lastNonZeroVolume: number;
+    hasAudioTrack: boolean;
+  }) {
+    this.tabId = params.tabId;
+    this.context = params.context;
+    this.stream = params.stream;
+    this.source = params.source;
+    this.gainNode = params.gainNode;
+    this.volume = params.volume;
+    this.isMuted = params.isMuted;
+    this.lastNonZeroVolume = params.lastNonZeroVolume;
+    this.hasAudioTrack = params.hasAudioTrack;
+  }
+
+  static create(params: {
+    context: AudioContext;
+    tabId: number;
+    stream: MediaStream;
+    initialVolume?: number;
+    onEnded?: (tabId: number) => void;
+  }): TabAudioPipeline {
+    const { context, tabId, stream, initialVolume = DEFAULT_VOLUME, onEnded } = params;
+    const transition = applyVolumeTransition(
+      { volume: DEFAULT_VOLUME, isMuted: false, lastNonZeroVolume: DEFAULT_VOLUME },
+      initialVolume,
+    );
+
+    const audioTracks = stream.getAudioTracks();
+    const hasAudioTrack = audioTracks.length > 0;
+
+    let source: MediaStreamAudioSourceNode | null = null;
+    let gainNode: GainNode | null = null;
+
+    try {
+      const createdSource = context.createMediaStreamSource(stream);
+      source = createdSource;
+      const createdGain = context.createGain();
+      gainNode = createdGain;
+      const targetGain = volumePercentToGain(transition.volume);
+      createdGain.gain.setValueAtTime(targetGain, context.currentTime);
+
+      createdSource.connect(createdGain);
+      createdGain.connect(context.destination);
+    } catch {
+      stopStreamTracks(stream);
+      throw new Error('setup failed');
+    }
+    return undefined as unknown as TabAudioPipeline;
+  }
 }
