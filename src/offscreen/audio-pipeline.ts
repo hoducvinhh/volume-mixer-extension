@@ -20,3 +20,18 @@ export function stopStreamTracks(stream: MediaStream): void {
     }
   }
 }
+
+export class TabAudioPipeline {
+  readonly tabId: number;
+  private readonly context: AudioContext;
+  private readonly stream: MediaStream;
+  private readonly source: MediaStreamAudioSourceNode;
+  private readonly gainNode: GainNode;
+  private readonly hasAudioTrack: boolean;
+  private readonly trackListeners: Array<{ track: MediaStreamTrack; handler: () => void }> = [];
+
+  private volume: number;
+  private isMuted: boolean;
+  private lastNonZeroVolume: number;
+  private disposed = false;
+}
