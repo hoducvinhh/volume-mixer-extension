@@ -49,3 +49,25 @@ export function isSupportedTabUrl(
 
   return { supported: true };
 }
+
+/**
+ * Extracts a clean origin/host label for display, omitting sensitive query params/tokens.
+ */
+export function sanitizeTabUrlForDisplay(url?: string): string | undefined {
+  if (!url) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.hostname;
+    }
+    if (parsed.protocol === "file:") {
+      return "Local file";
+    }
+    return parsed.protocol.replace(":", "");
+  } catch {
+    return undefined;
+  }
+}
+
