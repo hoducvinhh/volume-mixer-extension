@@ -116,3 +116,52 @@ export function validateOffscreenMessage(raw: unknown): OffscreenCommandMessage 
       return null;
   }
 }
+
+export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomingMessage | null {
+  if (!isPlainObject(raw) || raw.target !== "service-worker" || !isNonEmptyString(raw.requestId)) {
+    return null;
+  }
+
+  switch (raw.type) {
+    case "SET_VOLUME":
+      if (isValidTabId(raw.tabId) && isValidVolume(raw.volume)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "SET_MUTE":
+      if (isValidTabId(raw.tabId) && typeof raw.muted === "boolean") {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "RESET_VOLUME":
+    case "STOP_CAPTURE":
+    case "RESUME_AUDIO_CONTEXT":
+    case "RETRY_CAPTURE":
+    case "PIPELINE_ENDED":
+      if (isValidTabId(raw.tabId)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "GET_CONTROLLER_STATE":
+      if (raw.tabId === undefined || isValidTabId(raw.tabId)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "CAPTURE_STARTED":
+      if (isPlainObject(raw.pipeline) && isValidTabId(raw.pipeline.tabId)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "CAPTURE_FAILED":
+      if (
+        isValidTabId(raw.tabId) &&
+        isNonEmptyString(raw.errorCode) &&
+        isNonEmptyString(raw.message)
+      ) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
