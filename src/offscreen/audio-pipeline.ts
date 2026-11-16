@@ -127,4 +127,13 @@ export class TabAudioPipeline {
       throw error;
     }
   }
+
+  private applyGainSmoothly(volumePercent: number): void {
+    const targetGain = volumePercentToGain(volumePercent);
+    this.gainNode.gain.setTargetAtTime(
+      targetGain,
+      this.context.currentTime,
+      GAIN_SMOOTH_TIME_CONSTANT_SEC,
+    );
+  }
 }
