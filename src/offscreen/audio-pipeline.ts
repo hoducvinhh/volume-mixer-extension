@@ -197,4 +197,33 @@ export class TabAudioPipeline {
       audioContextState: this.context.state,
     };
   }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+
+    for (const { track, handler } of this.trackListeners) {
+      try {
+        track.removeEventListener("ended", handler);
+      } catch {
+        // Ignore cleanup listener errors.
+      }
+    }
+    this.trackListeners.length = 0;
+
+    stopStreamTracks(this.stream);
+
+    try {
+      this.source.disconnect();
+    } catch {
+      // Ignore already disconnected node.
+    }
+    try {
+      this.gainNode.disconnect();
+    } catch {
+      // Ignore already disconnected node.
+    }
+  }
 }
