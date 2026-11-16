@@ -64,4 +64,17 @@ export class AudioEngine {
       } catch {
         // Ignore close errors during idle teardown.
       }
+    }
+  }
+
+  private handleTrackEnded = (tabId: number): void => {
+    const pipeline = this.pipelines.get(tabId);
+    if (!pipeline) {
+      return;
+    }
+    this.pipelines.delete(tabId);
+    pipeline.dispose();
+    void this.closeContextIfIdle();
+    this.deps.onPipelineEnded?.(tabId);
+  };
 }
