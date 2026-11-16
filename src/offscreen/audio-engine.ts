@@ -77,4 +77,34 @@ export class AudioEngine {
     void this.closeContextIfIdle();
     this.deps.onPipelineEnded?.(tabId);
   };
+
+  async startCapture(
+    tabId: number,
+    streamId: string,
+    initialVolume: number = DEFAULT_VOLUME,
+  ): Promise<PipelineStatusInfo> {
+    const existing = this.pipelines.get(tabId);
+    if (existing) {
+      if (existing.isStreamAlive()) {
+        return existing.getStatus();
+      }
+      this.pipelines.delete(tabId);
+      existing.dispose();
+    }
+
+    let stream: MediaStream;
+    try {
+      const constraints: MediaStreamConstraints = {
+        audio: {
+          mandatory: {
+            chromeMediaSource: "tab",
+            chromeMediaSourceId: streamId,
+          },
+        } as unknown as MediaTrackConstraints,
+        video: false,
+      };
+      stream = await this.deps.getUserMedia(constraints);
+    } catch (e) { throw e; }
+    return {} as PipelineStatusInfo;
+  }
 }
