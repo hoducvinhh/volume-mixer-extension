@@ -136,4 +136,65 @@ export class TabAudioPipeline {
       GAIN_SMOOTH_TIME_CONSTANT_SEC,
     );
   }
+
+  setVolume(nextVolume: number): PipelineStatusInfo {
+    const next = applyVolumeTransition(
+      {
+        volume: this.volume,
+        isMuted: this.isMuted,
+        lastNonZeroVolume: this.lastNonZeroVolume,
+      },
+      nextVolume,
+    );
+    this.volume = next.volume;
+    this.isMuted = next.isMuted;
+    this.lastNonZeroVolume = next.lastNonZeroVolume;
+    this.applyGainSmoothly(this.volume);
+    return this.getStatus();
+  }
+
+  setMuted(muted: boolean): PipelineStatusInfo {
+    const next = applyMuteTransition(
+      {
+        volume: this.volume,
+        isMuted: this.isMuted,
+        lastNonZeroVolume: this.lastNonZeroVolume,
+      },
+      muted,
+    );
+    this.volume = next.volume;
+    this.isMuted = next.isMuted;
+    this.lastNonZeroVolume = next.lastNonZeroVolume;
+    this.applyGainSmoothly(this.volume);
+    return this.getStatus();
+  }
+
+  reset(): PipelineStatusInfo {
+    const next = applyResetTransition();
+    this.volume = next.volume;
+    this.isMuted = next.isMuted;
+    this.lastNonZeroVolume = next.lastNonZeroVolume;
+    this.applyGainSmoothly(this.volume);
+    return this.getStatus();
+  }
+
+  isStreamAlive(): boolean {
+    if (this.disposed) {
+      return false;
+    }
+    const tracks = this.stream.getTracks();
+    return tracks.length === 0 || tracks.some((track) => track.readyState === "live");
+  }
+
+  getStatus(): PipelineStatusInfo {
+    return {
+      tabId: this.tabId,
+      volume: this.volume,
+      isMuted: this.isMuted,
+      lastNonZeroVolume: this.lastNonZeroVolume,
+      status: resolveEffectiveStatus(this.volume, this.isMuted),
+      hasAudioTrack: this.hasAudioTrack,
+      audioContextState: this.context.state,
+    };
+  }
 }
