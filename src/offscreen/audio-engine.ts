@@ -20,4 +20,48 @@ export class AudioEngine {
   private readonly deps: AudioEngineDependencies;
   private readonly pipelines = new Map<number, TabAudioPipeline>();
   private context: AudioContext | null = null;
+
+  constructor(deps?: Partial<AudioEngineDependencies>) {
+    const defaults = defaultDependencies();
+    this.deps = {
+      createAudioContext: deps?.createAudioContext ?? defaults.createAudioContext,
+      getUserMedia: deps?.getUserMedia ?? defaults.getUserMedia,
+      onPipelineEnded: deps?.onPipelineEnded,
+    };
+  }
+
+  getPipelineCount(): number {
+    return this.pipelines.size;
+  }
+
+  hasPipeline(tabId: number): boolean {
+    return this.pipelines.has(tabId);
+  }
+
+  private async ensureRunningContext(): Promise<AudioContext> {
+    if (!this.context || this.context.state === "closed") {
+      this.context = this.deps.createAudioContext();
+    }
+    if (this.context.state === "suspended") {
+      try {
+        await this.context.resume();
+      } catch {
+        // State check below handles failed resume cleanly.
+      }
+    }
+    return this.context;
+  }
+
+  private async closeContextIfIdle(): Promise<void> {
+    if (this.pipelines.size > 0 || !this.context) {
+      return;
+    }
+    const ctx = this.context;
+    this.context = null;
+    if (ctx.state !== "closed") {
+      try {
+        await ctx.close();
+      } catch {
+        // Ignore close errors during idle teardown.
+      }
 }
