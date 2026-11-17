@@ -104,7 +104,37 @@ export class AudioEngine {
         video: false,
       };
       stream = await this.deps.getUserMedia(constraints);
-    } catch (e) { throw e; }
-    return {} as PipelineStatusInfo;
+    } catch (error) {
+      const info = toErrorInfo(error, "GET_USER_MEDIA_FAILED");
+      throw new TabSoundError(info.code, info.message);
+    }
+
+    let context: AudioContext;
+    try {
+      context = await this.ensureRunningContext();
+      if (context.state === "suspended") {
+        throw new TabSoundError("AUDIO_CONTEXT_SUSPENDED");
+      }
+
+      const pipeline = TabAudioPipeline.create({
+        context,
+        tabId,
+        stream,
+        initialVolume,
+        onEnded: this.handleTrackEnded,
+      });
+
+      this.pipelines.set(tabId, pipeline);
+      return pipeline.getStatus();
+    } catch (error) {
+      stopStreamTracks(stream);
+      await this.closeContextIfIdle();
+      if (error instanceof TabSoundError) {
+        throw error;
+      }
+      const info = toErrorInfo(error, "GET_USER_MEDIA_FAILED");
+      throw new TabSoundError(info.code, info.message);
+    }
   }
+
 }
