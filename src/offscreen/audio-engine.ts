@@ -159,4 +159,39 @@ export class AudioEngine {
     const pipeline = this.requirePipeline(tabId);
     return pipeline.reset();
   }
+
+  async resumeAudioContext(tabId: number): Promise<PipelineStatusInfo> {
+    const pipeline = this.requirePipeline(tabId);
+    const context = await this.ensureRunningContext();
+    if (context.state === "suspended") {
+      throw new TabSoundError("AUDIO_CONTEXT_SUSPENDED");
+    }
+    return pipeline.getStatus();
+  }
+
+  async stopCapture(tabId: number): Promise<{ stopped: boolean }> {
+    const pipeline = this.pipelines.get(tabId);
+    if (!pipeline) {
+      return { stopped: false };
+    }
+    this.pipelines.delete(tabId);
+    pipeline.dispose();
+    await this.closeContextIfIdle();
+    return { stopped: true };
+  }
+
+  getStatus(tabId?: number): PipelineStatusInfo | PipelineStatusInfo[] | null {
+    if (tabId !== undefined) {
+      return this.pipelines.get(tabId)?.getStatus() ?? null;
+    }
+    return Array.from(this.pipelines.values(), (pipeline) => pipeline.getStatus());
+  }
+
+  async disposeAll(): Promise<void> {
+    for (const pipeline of this.pipelines.values()) {
+      pipeline.dispose();
+    }
+    this.pipelines.clear();
+    await this.closeContextIfIdle();
+  }
 }
