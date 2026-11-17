@@ -47,6 +47,18 @@ async function handleOffscreenCommand(message: OffscreenCommandMessage): Promise
         const status = engine.resetVolume(message.tabId);
         return okResult(message.requestId, status);
       }
+      case "STOP_CAPTURE": {
+        const result = await engine.stopCapture(message.tabId);
+        return okResult(message.requestId, result);
+      }
+      case "GET_PIPELINE_STATUS": {
+        const status = engine.getStatus(message.tabId);
+        return okResult(message.requestId, status);
+      }
+      case "RESUME_AUDIO_CONTEXT": {
+        const status = await engine.resumeAudioContext(message.tabId);
+        return okResult(message.requestId, status);
+      }
     }
   } catch (error) {
     const info = toErrorInfo(error);
