@@ -24,3 +24,32 @@ const engine = new AudioEngine({
   },
 });
 
+async function handleOffscreenCommand(message: OffscreenCommandMessage): Promise<CommandResult> {
+  try {
+    switch (message.type) {
+      case "START_CAPTURE": {
+        const status = await engine.startCapture(
+          message.tabId,
+          message.streamId,
+          message.initialVolume,
+        );
+        return okResult(message.requestId, status);
+      }
+      case "SET_VOLUME": {
+        const status = engine.setVolume(message.tabId, message.volume);
+        return okResult(message.requestId, status);
+      }
+      case "SET_MUTE": {
+        const status = engine.setMute(message.tabId, message.muted);
+        return okResult(message.requestId, status);
+      }
+      case "RESET_VOLUME": {
+        const status = engine.resetVolume(message.tabId);
+        return okResult(message.requestId, status);
+      }
+    }
+  } catch (error) {
+    const info = toErrorInfo(error);
+    return failResult(message.requestId, info.code, info.message);
+  }
+}
