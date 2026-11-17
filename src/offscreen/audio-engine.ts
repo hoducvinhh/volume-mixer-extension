@@ -137,4 +137,26 @@ export class AudioEngine {
     }
   }
 
+  private requirePipeline(tabId: number): TabAudioPipeline {
+    const pipeline = this.pipelines.get(tabId);
+    if (!pipeline) {
+      throw new TabSoundError("PIPELINE_NOT_FOUND");
+    }
+    return pipeline;
+  }
+
+  setVolume(tabId: number, volume: number): PipelineStatusInfo {
+    const pipeline = this.requirePipeline(tabId);
+    return pipeline.setVolume(volume);
+  }
+
+  setMute(tabId: number, muted: boolean): PipelineStatusInfo {
+    const pipeline = this.requirePipeline(tabId);
+    return pipeline.setMuted(muted);
+  }
+
+  resetVolume(tabId: number): PipelineStatusInfo {
+    const pipeline = this.requirePipeline(tabId);
+    return pipeline.reset();
+  }
 }
