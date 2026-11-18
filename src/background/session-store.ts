@@ -70,4 +70,46 @@ export class SessionStore {
       };
       await this.storage.set({ [STORAGE_KEYS.TAB_AUDIO_STATES]: nextStates });
     });
+  }
+
+  async deleteTabState(tabId: number): Promise<void> {
+    return this.enqueue(async () => {
+      const states = await this.getAllTabStates();
+      const key = String(tabId);
+      if (!(key in states)) {
+        return;
+      }
+      const nextStates = { ...states };
+      delete nextStates[key];
+      await this.storage.set({ [STORAGE_KEYS.TAB_AUDIO_STATES]: nextStates });
+    });
+  }
+
+  async replaceAllTabStates(nextStates: Record<string, TabAudioState>): Promise<void> {
+    return this.enqueue(async () => {
+      await this.storage.set({ [STORAGE_KEYS.TAB_AUDIO_STATES]: nextStates });
+    });
+  }
+
+  async getControllerWindowId(): Promise<number | null> {
+    const snapshot = await this.getSnapshot();
+    return snapshot.controllerWindowId;
+  }
+
+  async setControllerWindowId(windowId: number | null): Promise<void> {
+    return this.enqueue(async () => {
+      await this.storage.set({ [STORAGE_KEYS.CONTROLLER_WINDOW_ID]: windowId });
+    });
+  }
+
+  async getSelectedTabId(): Promise<number | null> {
+    const snapshot = await this.getSnapshot();
+    return snapshot.selectedTabId;
+  }
+
+  async setSelectedTabId(tabId: number | null): Promise<void> {
+    return this.enqueue(async () => {
+      await this.storage.set({ [STORAGE_KEYS.SELECTED_TAB_ID]: tabId });
+    });
+  }
 }
