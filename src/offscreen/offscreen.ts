@@ -65,3 +65,29 @@ async function handleOffscreenCommand(message: OffscreenCommandMessage): Promise
     return failResult(message.requestId, info.code, info.message);
   }
 }
+
+chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
+  if (
+    typeof rawMessage !== "object" ||
+    rawMessage === null ||
+    (rawMessage as { target?: unknown }).target !== "offscreen"
+  ) {
+    return false;
+  }
+
+  const validated = validateOffscreenMessage(rawMessage);
+  if (!validated) {
+    const reqId =
+      typeof (rawMessage as { requestId?: unknown }).requestId === "string"
+        ? (rawMessage as { requestId: string }).requestId
+        : createRequestId();
+    sendResponse(failResult(reqId, "INVALID_PAYLOAD", "Dữ liệu lệnh offscreen không hợp lệ."));
+    return false;
+  }
+
+  void handleOffscreenCommand(validated).then((result) => {
+    sendResponse(result);
+  });
+
+  return true;
+});
