@@ -49,4 +49,31 @@ export class OffscreenManager {
     });
     return contexts.length > 0;
   }
+
+  async ensureDocument(): Promise<void> {
+    if (await this.hasOffscreenDocument()) {
+      return;
+    }
+
+    if (this.creatingPromise) {
+      return this.creatingPromise;
+    }
+
+    this.creatingPromise = (async () => {
+      try {
+        if (await this.hasOffscreenDocument()) {
+          return;
+        }
+        await this.api.createDocument({
+          url: OFFSCREEN_DOCUMENT_PATH,
+          reasons: ["USER_MEDIA"],
+          justification: "Process captured tab audio and apply per-tab volume controls.",
+        });
+      } catch (error) {
+        const info = toErrorInfo(error, "OFFSCREEN_CREATE_FAILED");
+        throw new TabSoundError("OFFSCREEN_CREATE_FAILED", info.message);
+      } finally {
+        this.creatingPromise = null;
+      }
+    })();
 }
