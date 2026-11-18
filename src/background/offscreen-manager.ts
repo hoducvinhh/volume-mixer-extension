@@ -119,4 +119,21 @@ export class OffscreenManager {
     return result.data;
   }
 
+  async closeIfIdle(): Promise<boolean> {
+    if (!(await this.hasOffscreenDocument())) {
+      return false;
+    }
+
+    const pipelines = await this.getPipelineStatus();
+    if (pipelines.length > 0) {
+      return false;
+    }
+
+    try {
+      await this.api.closeDocument();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
