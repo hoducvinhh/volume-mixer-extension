@@ -76,4 +76,47 @@ export class OffscreenManager {
         this.creatingPromise = null;
       }
     })();
+
+    return this.creatingPromise;
+  }
+
+  async sendCommand<T>(message: OffscreenCommandMessage): Promise<CommandResult<T>> {
+    try {
+      const response = await this.api.sendMessage<T>(message);
+      if (!response || typeof response !== "object" || typeof response.ok !== "boolean") {
+        return failResult(
+          message.requestId,
+          "OFFSCREEN_CREATE_FAILED",
+          "Audio engine không phản hồi hợp lệ.",
+        );
+      }
+      return response;
+    } catch (error) {
+      const info = toErrorInfo(error, "OFFSCREEN_CREATE_FAILED");
+      return failResult(message.requestId, info.code, info.message);
+    }
+  }
+
+  async getPipelineStatus(tabId: number): Promise<PipelineStatusInfo | null>;
+  async getPipelineStatus(): Promise<PipelineStatusInfo[]>;
+  async getPipelineStatus(
+    tabId?: number,
+  ): Promise<PipelineStatusInfo | PipelineStatusInfo[] | null> {
+    if (!(await this.hasOffscreenDocument())) {
+      return tabId === undefined ? [] : null;
+    }
+
+    const result = await this.sendCommand<PipelineStatusInfo | PipelineStatusInfo[] | null>({
+      target: "offscreen",
+      type: "GET_PIPELINE_STATUS",
+      requestId: createRequestId(),
+      tabId,
+    });
+
+    if (!result.ok) {
+      return tabId === undefined ? [] : null;
+    }
+    return result.data;
+  }
+
 }
