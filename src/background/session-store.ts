@@ -22,4 +22,52 @@ export class SessionStore {
     );
     return run;
   }
+
+  async getSnapshot(): Promise<SessionSnapshot> {
+    const data = await this.storage.get([
+      STORAGE_KEYS.TAB_AUDIO_STATES,
+      STORAGE_KEYS.CONTROLLER_WINDOW_ID,
+      STORAGE_KEYS.SELECTED_TAB_ID,
+    ]);
+
+    const rawStates = data[STORAGE_KEYS.TAB_AUDIO_STATES];
+    const tabAudioStates =
+      typeof rawStates === "object" && rawStates !== null && !Array.isArray(rawStates)
+        ? (rawStates as Record<string, TabAudioState>)
+        : {};
+
+    const rawWinId = data[STORAGE_KEYS.CONTROLLER_WINDOW_ID];
+    const controllerWindowId =
+      typeof rawWinId === "number" && Number.isInteger(rawWinId) ? rawWinId : null;
+
+    const rawSelected = data[STORAGE_KEYS.SELECTED_TAB_ID];
+    const selectedTabId =
+      typeof rawSelected === "number" && Number.isInteger(rawSelected) ? rawSelected : null;
+
+    return {
+      tabAudioStates,
+      controllerWindowId,
+      selectedTabId,
+    };
+  }
+
+  async getAllTabStates(): Promise<Record<string, TabAudioState>> {
+    const snapshot = await this.getSnapshot();
+    return snapshot.tabAudioStates;
+  }
+
+  async getTabState(tabId: number): Promise<TabAudioState | undefined> {
+    const states = await this.getAllTabStates();
+    return states[String(tabId)];
+  }
+
+  async upsertTabState(state: TabAudioState): Promise<void> {
+    return this.enqueue(async () => {
+      const states = await this.getAllTabStates();
+      const nextStates: Record<string, TabAudioState> = {
+        ...states,
+        [String(state.tabId)]: state,
+      };
+      await this.storage.set({ [STORAGE_KEYS.TAB_AUDIO_STATES]: nextStates });
+    });
 }
