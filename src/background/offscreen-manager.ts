@@ -1,0 +1,52 @@
+import { OFFSCREEN_DOCUMENT_PATH } from "../shared/constants.ts";
+import { TabSoundError, toErrorInfo } from "../shared/errors.ts";
+import {
+  createRequestId,
+  failResult,
+  type CommandResult,
+  type OffscreenCommandMessage,
+} from "../shared/messages.ts";
+import type { PipelineStatusInfo } from "../shared/types.ts";
+
+export interface OffscreenApi {
+  getContexts: (filter: chrome.runtime.ContextFilter) => Promise<chrome.runtime.ExtensionContext[]>;
+  getURL: (path: string) => string;
+  createDocument: (parameters: chrome.offscreen.CreateParameters) => Promise<void>;
+  closeDocument: () => Promise<void>;
+  sendMessage: <T>(message: OffscreenCommandMessage) => Promise<CommandResult<T>>;
+}
+
+function defaultOffscreenApi(): OffscreenApi {
+  return {
+    getContexts: (filter) => chrome.runtime.getContexts(filter),
+    getURL: (path) => chrome.runtime.getURL(path),
+    createDocument: (params) => chrome.offscreen.createDocument(params),
+    closeDocument: () => chrome.offscreen.closeDocument(),
+    sendMessage: (message) => chrome.runtime.sendMessage(message),
+  };
+}
+
+export class OffscreenManager {
+  private readonly api: OffscreenApi;
+  private creatingPromise: Promise<void> | null = null;
+
+  constructor(api?: Partial<OffscreenApi>) {
+    const defaults = defaultOffscreenApi();
+    this.api = {
+      getContexts: api?.getContexts ?? defaults.getContexts,
+      getURL: api?.getURL ?? defaults.getURL,
+      createDocument: api?.createDocument ?? defaults.createDocument,
+      closeDocument: api?.closeDocument ?? defaults.closeDocument,
+      sendMessage: api?.sendMessage ?? defaults.sendMessage,
+    };
+  }
+
+  async hasOffscreenDocument(): Promise<boolean> {
+    const offscreenUrl = this.api.getURL(OFFSCREEN_DOCUMENT_PATH);
+    const contexts = await this.api.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [offscreenUrl],
+    });
+    return contexts.length > 0;
+  }
+}
