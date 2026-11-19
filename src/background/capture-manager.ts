@@ -134,5 +134,19 @@ export class CaptureManager {
       await this.controllerWindow.openOrFocusForTab(tabId, unsupportedState);
       return;
     }
+
+    // 2. If this tab already has a live pipeline in offscreen, just open/select controller.
+    const livePipeline = await this.offscreen.getPipelineStatus(tabId);
+    if (livePipeline) {
+      const existing = await this.sessionStore.getTabState(tabId);
+      const synced = this.mergePipelineIntoState(existing, tabId, livePipeline, {
+        title: tab.title,
+        url: tab.url,
+        favIconUrl: tab.favIconUrl,
+      });
+      await this.sessionStore.upsertTabState(synced);
+      await this.controllerWindow.openOrFocusForTab(tabId, synced);
+      return;
+    }
   }
 }
