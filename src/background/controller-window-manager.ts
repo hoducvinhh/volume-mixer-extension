@@ -90,4 +90,44 @@ export class ControllerWindowManager {
       if (this.openingPromise === currentPromise) {
         this.openingPromise = null;
       }
+    });
+    await currentPromise;
+  }
+
+  async pushStateUpdate(state: TabAudioState): Promise<void> {
+    await this.sendToController({
+      target: "controller",
+      type: "TAB_STATE_UPDATED",
+      requestId: createRequestId(),
+      state,
+    });
+  }
+
+  async closeIfShowingTab(tabId: number): Promise<void> {
+    const selectedTabId = await this.sessionStore.getSelectedTabId();
+    if (selectedTabId !== tabId) {
+      return;
+    }
+
+    await this.sessionStore.setSelectedTabId(null);
+    const windowId = await this.sessionStore.getControllerWindowId();
+    if (windowId === null) {
+      return;
+    }
+
+    await this.sessionStore.setControllerWindowId(null);
+    try {
+      await this.api.removeWindow(windowId);
+    } catch {
+      // Window may have already been closed by the user.
+    }
+  }
+
+  private async sendToController(message: ControllerIncomingMessage): Promise<void> {
+    try {
+      await this.api.sendMessage(message);
+    } catch {
+      // Controller page might not be mounted yet or might be closed.
+    }
+  }
 }
