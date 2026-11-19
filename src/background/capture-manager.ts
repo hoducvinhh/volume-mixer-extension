@@ -192,6 +192,39 @@ export class CaptureManager {
         await this.controllerWindow.openOrFocusForTab(tabId, errorState);
         return;
       }
+
+      const startingState = this.buildState(tab, { status: "STARTING" });
+      await this.sessionStore.upsertTabState(startingState);
+
+      // Open controller with STARTING status while offscreen document initializes.
+      const openPromise = this.controllerWindow.openOrFocusForTab(tabId, startingState);
+
+      try {
+        await this.offscreen.ensureDocument();
+      } catch (error) {
+        await openPromise;
+        const info = toErrorInfo(error, "OFFSCREEN_CREATE_FAILED");
+        const errorState = this.buildState(tab, {
+          status: "ERROR",
+          startedAt: startingState.startedAt,
+          errorCode: info.code,
+          errorMessage: info.message,
+        });
+        await this.sessionStore.upsertTabState(errorState);
+        await this.controllerWindow.pushStateUpdate(errorState);
+        return;
+      }
+
+      const startResult = await this.offscreen.sendCommand<PipelineStatusInfo>({
+        target: "offscreen",
+        type: "START_CAPTURE",
+        requestId: createRequestId(),
+        tabId,
+        streamId,
+        initialVolume: DEFAULT_VOLUME,
+      });
+
+      await openPromise;
     } finally {
       this.startingTabs.delete(tabId);
     }
