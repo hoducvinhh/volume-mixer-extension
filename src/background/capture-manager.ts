@@ -47,4 +47,64 @@ export class CaptureManager {
   private readonly tabApi: CaptureTabApi;
   private readonly startingTabs = new Set<number>();
   private readonly cancelledDuringStart = new Set<number>();
+
+  constructor(params: {
+    sessionStore: SessionStore;
+    offscreen: OffscreenManager;
+    controllerWindow: ControllerWindowManager;
+    tabApi?: Partial<CaptureTabApi>;
+  }) {
+    this.sessionStore = params.sessionStore;
+    this.offscreen = params.offscreen;
+    this.controllerWindow = params.controllerWindow;
+    const defaults = defaultCaptureTabApi();
+    this.tabApi = {
+      getMediaStreamId: params.tabApi?.getMediaStreamId ?? defaults.getMediaStreamId,
+      getTab: params.tabApi?.getTab ?? defaults.getTab,
+    };
+  }
+
+  private buildState(
+    tab: { id: number; title?: string; url?: string; favIconUrl?: string },
+    overrides: Partial<TabAudioState> & { status: CaptureStatus },
+  ): TabAudioState {
+    const now = Date.now();
+    return {
+      tabId: tab.id,
+      title: tab.title,
+      url: tab.url,
+      faviconUrl: tab.favIconUrl,
+      volume: DEFAULT_VOLUME,
+      isMuted: false,
+      lastNonZeroVolume: DEFAULT_VOLUME,
+      startedAt: now,
+      updatedAt: now,
+      ...overrides,
+    };
+  }
+
+  private mergePipelineIntoState(
+    existing: TabAudioState | undefined,
+    tabId: number,
+    pipeline: PipelineStatusInfo,
+    tabMeta?: { title?: string; url?: string; favIconUrl?: string },
+  ): TabAudioState {
+    const now = Date.now();
+    const targetStatus: CaptureStatus = pipeline.status;
+    if (existing && !canTransitionStatus(existing.status, targetStatus)) {
+      // Starting transition should already have moved through STARTING before ACTIVE.
+    }
+    return {
+      tabId,
+      title: tabMeta?.title ?? existing?.title,
+      url: tabMeta?.url ?? existing?.url,
+      faviconUrl: tabMeta?.favIconUrl ?? existing?.faviconUrl,
+      volume: pipeline.volume,
+      isMuted: pipeline.isMuted,
+      lastNonZeroVolume: pipeline.lastNonZeroVolume,
+      status: targetStatus,
+      hasAudioTrack: pipeline.hasAudioTrack,
+      startedAt: existing?.startedAt ?? now,
+      updatedAt: now,
+      errorCode: undefined,
 }
