@@ -165,4 +165,35 @@ export class CaptureManager {
       favIconUrl: tab.favIconUrl,
     });
   }
+
+  private async initiateCaptureForTab(tab: {
+    id: number;
+    title?: string;
+    url?: string;
+    favIconUrl?: string;
+  }): Promise<void> {
+    const tabId = tab.id;
+    this.startingTabs.add(tabId);
+    this.cancelledDuringStart.delete(tabId);
+
+    try {
+      // Acquire streamId immediately inside user gesture BEFORE creating/focusing windows.
+      let streamId: string;
+      try {
+        streamId = await this.tabApi.getMediaStreamId({ targetTabId: tabId });
+      } catch (error) {
+        const info = toErrorInfo(error, "STREAM_ID_FAILED");
+        const errorState = this.buildState(tab, {
+          status: "ERROR",
+          errorCode: info.code,
+          errorMessage: info.message,
+        });
+        await this.sessionStore.upsertTabState(errorState);
+        await this.controllerWindow.openOrFocusForTab(tabId, errorState);
+        return;
+      }
+    } finally {
+      this.startingTabs.delete(tabId);
+    }
+  }
 }
