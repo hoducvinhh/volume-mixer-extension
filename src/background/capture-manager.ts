@@ -225,8 +225,39 @@ export class CaptureManager {
       });
 
       await openPromise;
+
+      // If tab closed while capture was starting, clean up immediately without surfacing error.
+      if (this.cancelledDuringStart.has(tabId)) {
+        await this.offscreen.sendCommand({
+          target: "offscreen",
+          type: "STOP_CAPTURE",
+          requestId: createRequestId(),
+          tabId,
+        });
+        await this.sessionStore.deleteTabState(tabId);
+        await this.offscreen.closeIfIdle();
+        return;
+      }
+
+      if (!startResult.ok) {
+        const errorState = this.buildState(tab, {
+          status: "ERROR",
+          startedAt: startingState.startedAt,
+          errorCode: startResult.errorCode,
+          errorMessage: startResult.message,
+        });
+        await this.sessionStore.upsertTabState(errorState);
+        await this.controllerWindow.pushStateUpdate(errorState);
+        await this.offscreen.closeIfIdle();
+        return;
+      }
+
+      const activeState = this.mergePipelineIntoState(startingState, tabId, startResult.data);
+      await this.sessionStore.upsertTabState(activeState);
+      await this.controllerWindow.pushStateUpdate(activeState);
     } finally {
       this.startingTabs.delete(tabId);
+      this.cancelledDuringStart.delete(tabId);
     }
   }
 }
