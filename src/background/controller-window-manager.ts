@@ -34,4 +34,60 @@ export class ControllerWindowManager {
   private readonly sessionStore: SessionStore;
   private readonly api: ControllerWindowApi;
   private openingPromise: Promise<void> | null = null;
+
+  constructor(sessionStore: SessionStore, api?: Partial<ControllerWindowApi>) {
+    this.sessionStore = sessionStore;
+    const defaults = defaultWindowApi();
+    this.api = {
+      getWindow: api?.getWindow ?? defaults.getWindow,
+      createWindow: api?.createWindow ?? defaults.createWindow,
+      updateWindow: api?.updateWindow ?? defaults.updateWindow,
+      removeWindow: api?.removeWindow ?? defaults.removeWindow,
+      getURL: api?.getURL ?? defaults.getURL,
+      sendMessage: api?.sendMessage ?? defaults.sendMessage,
+    };
+  }
+
+  async openOrFocusForTab(tabId: number, state: TabAudioState): Promise<void> {
+    await this.sessionStore.setSelectedTabId(tabId);
+
+    if (this.openingPromise) {
+      await this.openingPromise;
+    }
+
+    const work = async () => {
+      const existingWindowId = await this.sessionStore.getControllerWindowId();
+      if (existingWindowId !== null) {
+        try {
+          await this.api.getWindow(existingWindowId);
+          await this.sendToController({
+            target: "controller",
+            type: "SELECT_TAB",
+            requestId: createRequestId(),
+            tabId,
+            state,
+          });
+          await this.api.updateWindow(existingWindowId, { focused: true });
+          return;
+        } catch {
+          await this.sessionStore.setControllerWindowId(null);
+        }
+      }
+
+      const created = await this.api.createWindow({
+        url: this.api.getURL(`${CONTROLLER_PAGE_PATH}?tabId=${tabId}`),
+        type: "popup",
+        width: CONTROLLER_WINDOW_WIDTH,
+        height: CONTROLLER_WINDOW_HEIGHT,
+        focused: true,
+      });
+
+      await this.sessionStore.setControllerWindowId(created?.id ?? null);
+    };
+
+    const currentPromise = work();
+    this.openingPromise = currentPromise.finally(() => {
+      if (this.openingPromise === currentPromise) {
+        this.openingPromise = null;
+      }
 }
