@@ -107,4 +107,32 @@ export class CaptureManager {
       startedAt: existing?.startedAt ?? now,
       updatedAt: now,
       errorCode: undefined,
+      errorMessage: undefined,
+    };
+  }
+
+  async handleActionClick(tab: chrome.tabs.Tab): Promise<void> {
+    if (tab.id === undefined || tab.id < 0) {
+      return;
+    }
+    const tabId = tab.id;
+
+    // 1. Reject unsupported or incognito URLs before touching capture APIs.
+    const urlCheck = isSupportedTabUrl(tab.url, tab.incognito);
+    if (!urlCheck.supported) {
+      const reason = urlCheck.reason ?? "UNSUPPORTED_URL";
+      const info = getErrorInfo(reason);
+      const unsupportedState = this.buildState(
+        { id: tabId, title: tab.title, url: tab.url, favIconUrl: tab.favIconUrl },
+        {
+          status: "UNSUPPORTED",
+          errorCode: info.code,
+          errorMessage: info.message,
+        },
+      );
+      await this.sessionStore.upsertTabState(unsupportedState);
+      await this.controllerWindow.openOrFocusForTab(tabId, unsupportedState);
+      return;
+    }
+  }
 }
