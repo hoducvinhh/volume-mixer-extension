@@ -148,5 +148,21 @@ export class CaptureManager {
       await this.controllerWindow.openOrFocusForTab(tabId, synced);
       return;
     }
+
+    // 3. Prevent duplicate concurrent initialization on rapid double-clicks.
+    if (this.startingTabs.has(tabId)) {
+      const existing = await this.sessionStore.getTabState(tabId);
+      if (existing) {
+        await this.controllerWindow.openOrFocusForTab(tabId, existing);
+      }
+      return;
+    }
+
+    await this.initiateCaptureForTab({
+      id: tabId,
+      title: tab.title,
+      url: tab.url,
+      favIconUrl: tab.favIconUrl,
+    });
   }
 }
