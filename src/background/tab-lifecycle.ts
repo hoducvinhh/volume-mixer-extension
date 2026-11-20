@@ -58,3 +58,59 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
     void captureManager.handleTabRemoved(tabId);
   });
 
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (
+      changeInfo.title === undefined &&
+      changeInfo.favIconUrl === undefined &&
+      changeInfo.url === undefined
+    ) {
+      return;
+    }
+
+    void (async () => {
+      const existing = await sessionStore.getTabState(tabId);
+      if (!existing) {
+        return;
+      }
+
+      // If tab navigated to an unsupported URL while managed, stop capture and notify UI.
+      if (changeInfo.url !== undefined) {
+        const urlCheck = isSupportedTabUrl(changeInfo.url, tab.incognito);
+        if (!urlCheck.supported) {
+          if (await offscreen.hasOffscreenDocument()) {
+            await offscreen.sendCommand({
+              target: "offscreen",
+              type: "STOP_CAPTURE",
+              requestId: createRequestId(),
+              tabId,
+            });
+          }
+          const info = getErrorInfo(urlCheck.reason ?? "UNSUPPORTED_URL");
+          const unsupported: TabAudioState = {
+            ...existing,
+            title: tab.title ?? existing.title,
+            url: changeInfo.url,
+            faviconUrl: tab.favIconUrl ?? existing.faviconUrl,
+            status: "UNSUPPORTED",
+            updatedAt: Date.now(),
+            errorCode: info.code,
+            errorMessage: info.message,
+          };
+          await sessionStore.upsertTabState(unsupported);
+          await controllerWindow.pushStateUpdate(unsupported);
+          await offscreen.closeIfIdle();
+          return;
+        }
+      }
+
+      const updated: TabAudioState = {
+        ...existing,
+        title: tab.title ?? existing.title,
+        url: tab.url ?? existing.url,
+        faviconUrl: tab.favIconUrl ?? existing.faviconUrl,
+        updatedAt: Date.now(),
+      };
+      await sessionStore.upsertTabState(updated);
+      await controllerWindow.pushStateUpdate(updated);
+  });
+}
