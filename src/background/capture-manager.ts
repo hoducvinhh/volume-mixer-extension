@@ -316,6 +316,11 @@ export class CaptureManager {
       }
 
       case "SET_VOLUME":
+      case "SET_MUTE":
+      case "RESET_VOLUME":
+      case "RESUME_AUDIO_CONTEXT": {
+        return this.forwardPipelineCommand(message);
+      }
     }
   }
 }
