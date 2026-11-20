@@ -112,5 +112,45 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
       };
       await sessionStore.upsertTabState(updated);
       await controllerWindow.pushStateUpdate(updated);
+    })();
+  });
+
+  chrome.windows.onRemoved.addListener((windowId) => {
+    void (async () => {
+      const storedId = await sessionStore.getControllerWindowId();
+      if (storedId === windowId) {
+        await sessionStore.setControllerWindowId(null);
+      }
+    })();
+  });
+
+  chrome.tabCapture.onStatusChanged.addListener((info) => {
+    if (info.status !== "stopped" && info.status !== "error") {
+      return;
+    }
+
+    void (async () => {
+      const existing = await sessionStore.getTabState(info.tabId);
+      if (!existing || (existing.status !== "ACTIVE" && existing.status !== "MUTED")) {
+        return;
+      }
+
+      const live = await offscreen.getPipelineStatus(info.tabId);
+      if (live) {
+        return;
+      }
+
+      const err = getErrorInfo("STREAM_ENDED");
+      const updated: TabAudioState = {
+        ...existing,
+        status: "ERROR",
+        updatedAt: Date.now(),
+        errorCode: err.code,
+        errorMessage: err.message,
+      };
+      await sessionStore.upsertTabState(updated);
+      await controllerWindow.pushStateUpdate(updated);
+      await offscreen.closeIfIdle();
+    })();
   });
 }
