@@ -278,4 +278,44 @@ export class CaptureManager {
     await this.sessionStore.deleteTabState(tabId);
     await this.controllerWindow.closeIfShowingTab(tabId);
     await this.offscreen.closeIfIdle();
+  }
+
+  async handleMessage(message: ServiceWorkerIncomingMessage): Promise<CommandResult> {
+    switch (message.type) {
+      case "GET_CONTROLLER_STATE": {
+        const targetTabId = message.tabId ?? (await this.sessionStore.getSelectedTabId());
+        if (targetTabId === null || targetTabId === undefined) {
+          return okResult(message.requestId, null);
+        }
+
+        const stored = await this.sessionStore.getTabState(targetTabId);
+        if (!stored) {
+          return okResult(message.requestId, null);
+        }
+
+        if (stored.status === "ACTIVE" || stored.status === "MUTED") {
+          const live = await this.offscreen.getPipelineStatus(targetTabId);
+          if (live) {
+            const synced = this.mergePipelineIntoState(stored, targetTabId, live);
+            await this.sessionStore.upsertTabState(synced);
+            return okResult(message.requestId, synced);
+          }
+          const info = getErrorInfo("STREAM_ENDED");
+          const endedState: TabAudioState = {
+            ...stored,
+            status: "ERROR",
+            updatedAt: Date.now(),
+            errorCode: info.code,
+            errorMessage: info.message,
+          };
+          await this.sessionStore.upsertTabState(endedState);
+          return okResult(message.requestId, endedState);
+        }
+
+        return okResult(message.requestId, stored);
+      }
+
+      case "SET_VOLUME":
+    }
+  }
 }
