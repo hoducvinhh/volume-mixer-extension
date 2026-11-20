@@ -48,3 +48,13 @@ export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Pr
     }
   }
 
+  await sessionStore.replaceAllTabStates(nextStates);
+}
+
+export function registerTabLifecycleListeners(deps: LifecycleDependencies): void {
+  const { sessionStore, offscreen, controllerWindow, captureManager } = deps;
+
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void captureManager.handleTabRemoved(tabId);
+  });
+
