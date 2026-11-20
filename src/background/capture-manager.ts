@@ -321,6 +321,176 @@ export class CaptureManager {
       case "RESUME_AUDIO_CONTEXT": {
         return this.forwardPipelineCommand(message);
       }
+
+      case "STOP_CAPTURE": {
+        const result = (await this.offscreen.hasOffscreenDocument())
+          ? await this.offscreen.sendCommand<{ stopped: boolean }>({
+              target: "offscreen",
+              type: "STOP_CAPTURE",
+              requestId: message.requestId,
+              tabId: message.tabId,
+            })
+          : okResult(message.requestId, { stopped: true });
+
+        if (!result.ok) {
+          return result;
+        }
+
+        const existing = await this.sessionStore.getTabState(message.tabId);
+        const stoppedState: TabAudioState = {
+          tabId: message.tabId,
+          title: existing?.title,
+          url: existing?.url,
+          faviconUrl: existing?.faviconUrl,
+          volume: DEFAULT_VOLUME,
+          isMuted: false,
+          lastNonZeroVolume: DEFAULT_VOLUME,
+          status: "NOT_ENABLED",
+          startedAt: existing?.startedAt ?? Date.now(),
+          updatedAt: Date.now(),
+          errorCode: undefined,
+          errorMessage: undefined,
+        };
+        await this.sessionStore.upsertTabState(stoppedState);
+        await this.controllerWindow.pushStateUpdate(stoppedState);
+        await this.offscreen.closeIfIdle();
+        return okResult(message.requestId, stoppedState);
+      }
+
+      case "RETRY_CAPTURE": {
+        let tab: chrome.tabs.Tab;
+        try {
+          tab = await this.tabApi.getTab(message.tabId);
+        } catch {
+          const info = getErrorInfo("STREAM_ID_FAILED");
+          return failResult(message.requestId, info.code, info.message);
+        }
+        await this.handleActionClick(tab);
+        const nextState = await this.sessionStore.getTabState(message.tabId);
+        return okResult(message.requestId, nextState ?? null);
+      }
+
+      case "PIPELINE_ENDED": {
+        const existing = await this.sessionStore.getTabState(message.tabId);
+        if (existing && (existing.status === "ACTIVE" || existing.status === "MUTED")) {
+          const info = getErrorInfo("STREAM_ENDED");
+          const errorState: TabAudioState = {
+            ...existing,
+            status: "ERROR",
+            updatedAt: Date.now(),
+            errorCode: info.code,
+            errorMessage: info.message,
+          };
+          await this.sessionStore.upsertTabState(errorState);
+          await this.controllerWindow.pushStateUpdate(errorState);
+        }
+        await this.offscreen.closeIfIdle();
+        return okResult(message.requestId, { acknowledged: true });
+      }
+
+      case "CAPTURE_STARTED": {
+        const existing = await this.sessionStore.getTabState(message.pipeline.tabId);
+        const synced = this.mergePipelineIntoState(
+          existing,
+          message.pipeline.tabId,
+          message.pipeline,
+        );
+        await this.sessionStore.upsertTabState(synced);
+        await this.controllerWindow.pushStateUpdate(synced);
+        return okResult(message.requestId, synced);
+      }
+
+      case "CAPTURE_FAILED": {
+        const existing = await this.sessionStore.getTabState(message.tabId);
+        if (existing) {
+          const errorState: TabAudioState = {
+            ...existing,
+            status: "ERROR",
+            updatedAt: Date.now(),
+            errorCode: message.errorCode,
+            errorMessage: message.message,
+          };
+          await this.sessionStore.upsertTabState(errorState);
+          await this.controllerWindow.pushStateUpdate(errorState);
+        }
+        await this.offscreen.closeIfIdle();
+        return okResult(message.requestId, { acknowledged: true });
+      }
     }
+  }
+
+  private async forwardPipelineCommand(
+    message: Extract<
+      ServiceWorkerIncomingMessage,
+      { type: "SET_VOLUME" | "SET_MUTE" | "RESET_VOLUME" | "RESUME_AUDIO_CONTEXT" }
+    >,
+  ): Promise<CommandResult> {
+    if (!(await this.offscreen.hasOffscreenDocument())) {
+      const info = getErrorInfo("PIPELINE_NOT_FOUND");
+      await this.markPipelineMissing(message.tabId);
+      return failResult(message.requestId, info.code, info.message);
+    }
+
+    const offscreenCommand =
+      message.type === "SET_VOLUME"
+        ? {
+            target: "offscreen" as const,
+            type: "SET_VOLUME" as const,
+            requestId: message.requestId,
+            tabId: message.tabId,
+            volume: message.volume,
+          }
+        : message.type === "SET_MUTE"
+          ? {
+              target: "offscreen" as const,
+              type: "SET_MUTE" as const,
+              requestId: message.requestId,
+              tabId: message.tabId,
+              muted: message.muted,
+            }
+          : message.type === "RESET_VOLUME"
+            ? {
+                target: "offscreen" as const,
+                type: "RESET_VOLUME" as const,
+                requestId: message.requestId,
+                tabId: message.tabId,
+              }
+            : {
+                target: "offscreen" as const,
+                type: "RESUME_AUDIO_CONTEXT" as const,
+                requestId: message.requestId,
+                tabId: message.tabId,
+              };
+
+    const result = await this.offscreen.sendCommand<PipelineStatusInfo>(offscreenCommand);
+    if (!result.ok) {
+      if (result.errorCode === "PIPELINE_NOT_FOUND") {
+        await this.markPipelineMissing(message.tabId);
+      }
+      return result;
+    }
+
+    const existing = await this.sessionStore.getTabState(message.tabId);
+    const updatedState = this.mergePipelineIntoState(existing, message.tabId, result.data);
+    await this.sessionStore.upsertTabState(updatedState);
+    await this.controllerWindow.pushStateUpdate(updatedState);
+    return okResult(message.requestId, updatedState);
+  }
+
+  private async markPipelineMissing(tabId: number): Promise<void> {
+    const existing = await this.sessionStore.getTabState(tabId);
+    if (!existing) {
+      return;
+    }
+    const info = getErrorInfo("STREAM_ENDED");
+    const errorState: TabAudioState = {
+      ...existing,
+      status: "ERROR",
+      updatedAt: Date.now(),
+      errorCode: info.code,
+      errorMessage: info.message,
+    };
+    await this.sessionStore.upsertTabState(errorState);
+    await this.controllerWindow.pushStateUpdate(errorState);
   }
 }
