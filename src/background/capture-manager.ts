@@ -260,4 +260,22 @@ export class CaptureManager {
       this.cancelledDuringStart.delete(tabId);
     }
   }
+
+  async handleTabRemoved(tabId: number): Promise<void> {
+    if (this.startingTabs.has(tabId)) {
+      this.cancelledDuringStart.add(tabId);
+    }
+
+    if (await this.offscreen.hasOffscreenDocument()) {
+      await this.offscreen.sendCommand({
+        target: "offscreen",
+        type: "STOP_CAPTURE",
+        requestId: createRequestId(),
+        tabId,
+      });
+    }
+
+    await this.sessionStore.deleteTabState(tabId);
+    await this.controllerWindow.closeIfShowingTab(tabId);
+    await this.offscreen.closeIfIdle();
 }
