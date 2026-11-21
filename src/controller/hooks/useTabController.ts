@@ -146,7 +146,40 @@ export function useTabController(customTransport?: ControllerTransport): TabCont
       mounted = false;
       unsubscribe();
     };
-    };
   }, []);
-  return {} as TabControllerResult;
+
+  const flushVolumeQueue = useCallback(async () => {
+    if (volumeInFlightRef.current) {
+      return;
+    }
+
+    const next = queuedVolumeRef.current;
+    if (!next) {
+      return;
+    }
+    queuedVolumeRef.current = null;
+    volumeInFlightRef.current = true;
+
+    try {
+      const result = await transportRef.current.sendMessage<TabAudioState>({
+        target: "service-worker",
+        type: "SET_VOLUME",
+        requestId: createRequestId(),
+        tabId: next.tabId,
+        volume: next.volume,
+      });
+
+      if (result.ok) {
+        setCommandError(null);
+        if (activeTabIdRef.current === result.data.tabId) {
+          setState(result.data);
+        }
+      } else {
+        setCommandError(result.message);
+      }
+    } catch {
+      setCommandError("Không thể cập nhật âm lượng.");
+    } finally {
+      volumeInFlightRef.current = false;
+      if (queuedVolumeRef.current !== null) {
 }
