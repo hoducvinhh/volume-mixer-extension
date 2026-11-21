@@ -55,3 +55,30 @@ function isControllerMessage(raw: unknown): raw is ControllerIncomingMessage {
   );
 }
 
+export interface TabControllerResult {
+  state: TabAudioState | null;
+  isLoading: boolean;
+  isBusy: boolean;
+  commandError: string | null;
+  setVolume: (volume: number) => void;
+  setMute: (muted: boolean) => Promise<void>;
+  resetVolume: () => Promise<void>;
+  stopCapture: () => Promise<void>;
+  retryCapture: () => Promise<void>;
+  resumeAudioContext: () => Promise<void>;
+  closeController: () => void;
+}
+
+export function useTabController(customTransport?: ControllerTransport): TabControllerResult {
+  const transportRef = useRef<ControllerTransport>(customTransport ?? createDefaultTransport());
+  const [state, setState] = useState<TabAudioState | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isBusy, setIsBusy] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
+
+  const activeTabIdRef = useRef<number | undefined>(getInitialTabIdFromLocation());
+  const volumeInFlightRef = useRef(false);
+  const queuedVolumeRef = useRef<{ tabId: number; volume: number } | null>(null);
+
+  useEffect(() => {
+}
