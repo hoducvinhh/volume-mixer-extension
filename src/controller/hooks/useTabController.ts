@@ -81,4 +81,72 @@ export function useTabController(customTransport?: ControllerTransport): TabCont
   const queuedVolumeRef = useRef<{ tabId: number; volume: number } | null>(null);
 
   useEffect(() => {
+    activeTabIdRef.current = state?.tabId ?? getInitialTabIdFromLocation();
+  }, [state?.tabId]);
+
+  useEffect(() => {
+    let mounted = true;
+    const transport = transportRef.current;
+
+    const unsubscribe = transport.addListener((raw) => {
+      if (!mounted || !isControllerMessage(raw)) {
+        return;
+      }
+      if (raw.type === "SELECT_TAB") {
+        activeTabIdRef.current = raw.tabId;
+        queuedVolumeRef.current = null;
+        setCommandError(null);
+        setState(raw.state);
+        setIsLoading(false);
+        return;
+      }
+      if (raw.type === "TAB_STATE_UPDATED") {
+        if (
+          activeTabIdRef.current === undefined ||
+          raw.state.tabId === activeTabIdRef.current
+        ) {
+          activeTabIdRef.current = raw.state.tabId;
+          setState(raw.state);
+          setIsLoading(false);
+        }
+      }
+    });
+
+    const loadInitial = async () => {
+      try {
+        const result = await transport.sendMessage<TabAudioState | null>({
+          target: "service-worker",
+          type: "GET_CONTROLLER_STATE",
+          requestId: createRequestId(),
+          tabId: activeTabIdRef.current,
+        });
+        if (!mounted) {
+          return;
+        }
+        if (result.ok && result.data) {
+          activeTabIdRef.current = result.data.tabId;
+          setState(result.data);
+        } else if (!result.ok) {
+          setCommandError(result.message);
+        }
+      } catch {
+        if (mounted) {
+          setCommandError("Không thể kết nối tới TabSound service worker.");
+        }
+      } finally {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void loadInitial();
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+    };
+  }, []);
+  return {} as TabControllerResult;
 }
