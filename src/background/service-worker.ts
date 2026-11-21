@@ -25,3 +25,29 @@ const lifecycleDeps = {
 chrome.action.onClicked.addListener((tab) => {
   void captureManager.handleActionClick(tab);
 });
+
+chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
+  if (
+    typeof rawMessage !== "object" ||
+    rawMessage === null ||
+    (rawMessage as { target?: unknown }).target !== "service-worker"
+  ) {
+    return false;
+  }
+
+  const validated = validateServiceWorkerMessage(rawMessage);
+  if (!validated) {
+    const reqId =
+      typeof (rawMessage as { requestId?: unknown }).requestId === "string"
+        ? (rawMessage as { requestId: string }).requestId
+        : createRequestId();
+    sendResponse(failResult(reqId, "INVALID_PAYLOAD", "Dữ liệu yêu cầu không hợp lệ."));
+    return false;
+  }
+
+  void captureManager.handleMessage(validated).then((result) => {
+    sendResponse(result);
+  });
+
+  return true;
+});
