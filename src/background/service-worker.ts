@@ -51,3 +51,16 @@ chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
 
   return true;
 });
+
+registerTabLifecycleListeners(lifecycleDeps);
+
+chrome.runtime.onStartup.addListener(() => {
+  void reconcileSessionOnStartup(lifecycleDeps);
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void reconcileSessionOnStartup(lifecycleDeps);
+});
+
+// Reconcile immediately when service worker wakes up after Chrome suspension.
+void reconcileSessionOnStartup(lifecycleDeps);
