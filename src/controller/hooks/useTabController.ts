@@ -182,4 +182,129 @@ export function useTabController(customTransport?: ControllerTransport): TabCont
     } finally {
       volumeInFlightRef.current = false;
       if (queuedVolumeRef.current !== null) {
+        void flushVolumeQueue();
+      }
+    }
+  }, []);
+
+  const setVolume = useCallback(
+    (volume: number) => {
+      const tabId = activeTabIdRef.current;
+      if (tabId === undefined) {
+        return;
+      }
+      queuedVolumeRef.current = { tabId, volume };
+      void flushVolumeQueue();
+    },
+    [flushVolumeQueue],
+  );
+
+  const runAction = useCallback(async (message: ServiceWorkerIncomingMessage) => {
+    setIsBusy(true);
+    setCommandError(null);
+    try {
+      const result = await transportRef.current.sendMessage<TabAudioState | null>(message);
+      if (result.ok) {
+        if (result.data && (activeTabIdRef.current === undefined || result.data.tabId === activeTabIdRef.current)) {
+          setState(result.data);
+        }
+      } else {
+        setCommandError(result.message);
+      }
+    } catch {
+      setCommandError("Không thể thực hiện thao tác. Hãy thử lại.");
+    } finally {
+      setIsBusy(false);
+    }
+  }, []);
+
+  const setMute = useCallback(
+    async (muted: boolean) => {
+      const tabId = activeTabIdRef.current;
+      if (tabId === undefined) {
+        return;
+      }
+      queuedVolumeRef.current = null;
+      await runAction({
+        target: "service-worker",
+        type: "SET_MUTE",
+        requestId: createRequestId(),
+        tabId,
+        muted,
+      });
+    },
+    [runAction],
+  );
+
+  const resetVolume = useCallback(async () => {
+    const tabId = activeTabIdRef.current;
+    if (tabId === undefined) {
+      return;
+    }
+    queuedVolumeRef.current = null;
+    await runAction({
+      target: "service-worker",
+      type: "RESET_VOLUME",
+      requestId: createRequestId(),
+      tabId,
+    });
+  }, [runAction]);
+
+  const stopCapture = useCallback(async () => {
+    const tabId = activeTabIdRef.current;
+    if (tabId === undefined) {
+      return;
+    }
+    queuedVolumeRef.current = null;
+    await runAction({
+      target: "service-worker",
+      type: "STOP_CAPTURE",
+      requestId: createRequestId(),
+      tabId,
+    });
+  }, [runAction]);
+
+  const retryCapture = useCallback(async () => {
+    const tabId = activeTabIdRef.current;
+    if (tabId === undefined) {
+      return;
+    }
+    await runAction({
+      target: "service-worker",
+      type: "RETRY_CAPTURE",
+      requestId: createRequestId(),
+      tabId,
+    });
+  }, [runAction]);
+
+  const resumeAudioContext = useCallback(async () => {
+    const tabId = activeTabIdRef.current;
+    if (tabId === undefined) {
+      return;
+    }
+    await runAction({
+      target: "service-worker",
+      type: "RESUME_AUDIO_CONTEXT",
+      requestId: createRequestId(),
+      tabId,
+    });
+  }, [runAction]);
+
+  const closeController = useCallback(() => {
+    transportRef.current.closeWindow();
+  }, []);
+
+  return {
+    state,
+    isLoading,
+    isBusy,
+    commandError,
+    setVolume,
+    setMute,
+    resetVolume,
+    stopCapture,
+    retryCapture,
+    resumeAudioContext,
+    closeController,
+  };
 }
