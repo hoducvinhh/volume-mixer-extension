@@ -34,4 +34,19 @@ export function App({ transport }: AppProps) {
       </main>
     );
   }
+
+  if (!state) {
+    return (
+      <main className="controller-shell">
+        <TabHeader status="NOT_ENABLED" />
+        <section className="centered-panel">
+          <p className="panel-text">
+            Chưa có tab nào được chọn. Hãy bấm icon TabSound trên tab bạn muốn điều chỉnh âm lượng.
+          </p>
+          <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
+            Close
+          </button>
+        </section>
+      </main>
+    );
 }
