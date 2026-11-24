@@ -67,6 +67,94 @@ export function App({ transport }: AppProps) {
         </section>
       )}
 
+      {(state.status === "ACTIVE" || state.status === "MUTED") && (
+        <div className="controls-body">
+          <VolumeSlider
+            volume={state.volume}
+            isMuted={state.isMuted}
+            disabled={isBusy}
+            onChange={setVolume}
+          />
+
+          <VolumePresets
+            currentVolume={state.isMuted ? 0 : state.volume}
+            disabled={isBusy}
+            onSelectPreset={setVolume}
+          />
+
+          {state.hasAudioTrack === false && (
+            <p className="subtle-notice" role="status">
+              Chưa phát hiện luồng âm thanh đang phát trên tab này.
+            </p>
+          )}
+
+          {commandError && (
+            <p className="inline-error" role="alert">
+              {commandError}
+            </p>
+          )}
+
+          <div className="actions-row">
+            <MuteButton
+              isMuted={state.isMuted}
+              volume={state.volume}
+              lastNonZeroVolume={state.lastNonZeroVolume}
+              disabled={isBusy}
+              onToggleMute={(nextMuted) => {
+                void setMute(nextMuted);
+              }}
+            />
+            <button
+              type="button"
+              className="action-btn"
+              disabled={isBusy}
+              onClick={() => {
+                void resetVolume();
+              }}
+            >
+              Reset 100%
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="action-btn action-btn--stop"
+            disabled={isBusy}
+            onClick={() => {
+              void stopCapture();
+            }}
+          >
+            Stop control
+          </button>
+        </div>
+      )}
+
+      {(state.status === "ERROR" || state.status === "UNSUPPORTED") && (
+        <ErrorPanel
+          status={state.status}
+          errorCode={state.errorCode}
+          errorMessage={state.errorMessage}
+          isBusy={isBusy}
+          onRetry={() => {
+            void retryCapture();
+          }}
+          onResumeAudio={() => {
+            void resumeAudioContext();
+          }}
+          onClose={closeController}
+        />
+      )}
+
+      {state.status === "NOT_ENABLED" && (
+        <section className="centered-panel">
+          <p className="panel-text">
+            Đã tắt điều khiển âm thanh cho tab này. Bấm icon TabSound trên thanh công cụ để bật lại.
+          </p>
+          <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
+            Close
+          </button>
+        </section>
+      )}
     </main>
   );
 }
