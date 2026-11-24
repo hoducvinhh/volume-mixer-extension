@@ -279,3 +279,32 @@ body {
   color: var(--text-primary);
 }
 
+.presets-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.preset-btn {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.preset-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.preset-btn--active {
+  background: var(--accent-active-bg);
+  border-color: var(--accent-active);
+  color: #86efac;
+}
+
