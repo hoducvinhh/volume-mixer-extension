@@ -49,4 +49,24 @@ export function App({ transport }: AppProps) {
         </section>
       </main>
     );
+  }
+
+  return (
+    <main className="controller-shell">
+      <TabHeader
+        title={state.title}
+        url={state.url}
+        faviconUrl={state.faviconUrl}
+        status={state.status}
+      />
+
+      {state.status === "STARTING" && (
+        <section className="centered-panel" role="status" aria-live="polite">
+          <div className="spinner" aria-hidden="true" />
+          <p className="panel-text">Đang khởi tạo điều khiển âm thanh cho tab này...</p>
+        </section>
+      )}
+
+    </main>
+  );
 }
