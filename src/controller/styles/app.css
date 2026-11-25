@@ -308,3 +308,74 @@ body {
   color: #86efac;
 }
 
+.actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.action-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.action-btn:disabled,
+.preset-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mute-btn--muted {
+  background: var(--accent-muted-bg);
+  border-color: rgba(203, 213, 225, 0.45);
+  color: var(--text-primary);
+}
+
+.action-btn--primary {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+  color: #052e16;
+}
+
+.action-btn--primary:hover:not(:disabled) {
+  background: #16a34a;
+}
+
+.action-btn--ghost {
+  background: transparent;
+}
+
+.action-btn--stop {
+  margin-top: auto;
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--text-secondary);
+}
+
+.action-btn--stop:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-primary);
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
