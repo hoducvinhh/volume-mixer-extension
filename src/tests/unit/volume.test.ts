@@ -61,4 +61,38 @@ describe("volume conversion and state transitions", () => {
     expect(unmuted.status).toBe("ACTIVE");
   });
 
+  it("setting volume to 0% transitions to MUTED while keeping lastNonZeroVolume", () => {
+    const zeroed = applyVolumeTransition(
+      { volume: 75, isMuted: false, lastNonZeroVolume: 75 },
+      0,
+    );
+    expect(zeroed).toEqual({
+      volume: 0,
+      isMuted: true,
+      lastNonZeroVolume: 75,
+      status: "MUTED",
+    });
+
+    const restored = applyMuteTransition(zeroed, false);
+    expect(restored.volume).toBe(75);
+    expect(restored.isMuted).toBe(false);
+  });
+
+  it("reset returns 100% and clears mute state", () => {
+    expect(applyResetTransition()).toEqual({
+      volume: 100,
+      isMuted: false,
+      lastNonZeroVolume: 100,
+      status: "ACTIVE",
+    });
+  });
+
+  it("enforces valid status transitions (ERROR cannot skip STARTING to ACTIVE)", () => {
+    expect(canTransitionStatus("ERROR", "ACTIVE")).toBe(false);
+    expect(canTransitionStatus("ERROR", "MUTED")).toBe(false);
+    expect(canTransitionStatus("ERROR", "STARTING")).toBe(true);
+    expect(canTransitionStatus("STARTING", "ACTIVE")).toBe(true);
+    expect(canTransitionStatus("ACTIVE", "MUTED")).toBe(true);
+    expect(canTransitionStatus("MUTED", "ACTIVE")).toBe(true);
+  });
 });
