@@ -56,3 +56,48 @@ export class MockMediaStream {
   }
 }
 
+export class MockAudioParam {
+  value = 1;
+  readonly setValueAtTime = vi.fn((val: number) => {
+    this.value = val;
+  });
+  readonly setTargetAtTime = vi.fn((target: number) => {
+    this.value = target;
+  });
+}
+
+export class MockGainNode {
+  readonly gain = new MockAudioParam();
+  readonly connectedTo: unknown[] = [];
+  disconnectCalls = 0;
+
+  connect(dest: unknown): unknown {
+    this.connectedTo.push(dest);
+    return dest;
+  }
+
+  disconnect(): void {
+    this.disconnectCalls += 1;
+    this.connectedTo.length = 0;
+  }
+}
+
+export class MockMediaStreamAudioSourceNode {
+  readonly stream: MediaStream;
+  readonly connectedTo: unknown[] = [];
+  disconnectCalls = 0;
+
+  constructor(stream: MediaStream) {
+    this.stream = stream;
+  }
+
+  connect(dest: unknown): unknown {
+    this.connectedTo.push(dest);
+    return dest;
+  }
+
+  disconnect(): void {
+    this.disconnectCalls += 1;
+    this.connectedTo.length = 0;
+  }
+}
