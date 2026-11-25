@@ -449,3 +449,36 @@ body {
   color: #fecaca;
   font-size: 12px;
 }
+
+.spinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid var(--bg-hover);
+  border-top-color: var(--accent-starting);
+  animation: spin 0.9s linear infinite;
+}
+
+button:focus-visible,
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-icon--spin,
+  .spinner {
+    animation: none;
+  }
+  .volume-slider::-webkit-slider-thumb,
+  .preset-btn,
+  .action-btn {
+    transition: none;
+  }
+}
