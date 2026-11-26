@@ -49,4 +49,59 @@ describe("validators and error catalog", () => {
       reason: "INCOGNITO_UNSUPPORTED",
     });
   });
+
+  it("sanitizes tab URLs to hostname only without query params", () => {
+    expect(sanitizeTabUrlForDisplay("https://music.youtube.com/watch?v=secret123")).toBe(
+      "music.youtube.com",
+    );
+    expect(sanitizeTabUrlForDisplay("invalid-url")).toBeUndefined();
+  });
+
+  it("validates offscreen and service worker message payloads strictly", () => {
+    expect(
+      validateOffscreenMessage({
+        target: "offscreen",
+        type: "SET_VOLUME",
+        requestId: "r-1",
+        tabId: 10,
+        volume: 150,
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateOffscreenMessage({
+        target: "offscreen",
+        type: "SET_VOLUME",
+        requestId: "r-2",
+        tabId: 10,
+        volume: 250,
+      }),
+    ).toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "SET_MUTE",
+        requestId: "r-3",
+        tabId: 5,
+        muted: true,
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "SET_MUTE",
+        requestId: "",
+        tabId: 5,
+        muted: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("maps error codes to non-empty messages and recoverability", () => {
+    expect(getErrorInfo("UNSUPPORTED_URL").recoverable).toBe(false);
+    expect(getErrorInfo("STREAM_ID_FAILED").recoverable).toBe(true);
+    expect(getErrorInfo("AUDIO_CONTEXT_SUSPENDED").message.length).toBeGreaterThan(10);
+  });
 });
