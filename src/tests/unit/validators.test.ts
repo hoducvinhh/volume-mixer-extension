@@ -23,4 +23,30 @@ describe("validators and error catalog", () => {
     expect(isValidVolume(201)).toBe(false);
     expect(isValidVolume(Number.NaN)).toBe(false);
   });
+
+  it("identifies supported vs unsupported URLs and incognito tabs", () => {
+    expect(isSupportedTabUrl("https://www.youtube.com/watch?v=abc", false)).toEqual({
+      supported: true,
+    });
+    expect(isSupportedTabUrl("chrome://settings", false)).toEqual({
+      supported: false,
+      reason: "UNSUPPORTED_URL",
+    });
+    expect(isSupportedTabUrl("edge://settings", false)).toEqual({
+      supported: false,
+      reason: "UNSUPPORTED_URL",
+    });
+    expect(isSupportedTabUrl("chrome-extension://abcdef/index.html", false)).toEqual({
+      supported: false,
+      reason: "UNSUPPORTED_URL",
+    });
+    expect(isSupportedTabUrl("https://chromewebstore.google.com/detail/xyz", false)).toEqual({
+      supported: false,
+      reason: "UNSUPPORTED_URL",
+    });
+    expect(isSupportedTabUrl("https://example.com", true)).toEqual({
+      supported: false,
+      reason: "INCOGNITO_UNSUPPORTED",
+    });
+  });
 });
