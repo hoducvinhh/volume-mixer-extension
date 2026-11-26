@@ -141,4 +141,53 @@ describe("Controller UI", () => {
       }
       return failResult(msg.requestId, "PIPELINE_NOT_FOUND", "Pipeline không tồn tại");
     });
+
+    render(<App transport={mock.transport} />);
+    expect(await screen.findByTestId("volume-readout")).toHaveTextContent("100%");
+
+    fireEvent.click(screen.getByRole("button", { name: "Đặt âm lượng 50%" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pipeline không tồn tại");
+    expect(screen.getByTestId("volume-readout")).toHaveTextContent("100%");
+  });
+
+  it("switches to another tab on SELECT_TAB event and renders UNSUPPORTED cleanly", async () => {
+    const mock = createMockTransport(createTabState({ tabId: 1, title: "Tab A" }));
+    render(<App transport={mock.transport} />);
+    expect(await screen.findByText("Tab A")).toBeInTheDocument();
+
+    act(() => {
+      mock.emit({
+        target: "controller",
+        type: "SELECT_TAB",
+        requestId: "sel-1",
+        tabId: 2,
+        state: createTabState({
+          tabId: 2,
+          title: "Chrome Settings",
+          url: "chrome://settings",
+          status: "UNSUPPORTED",
+          errorCode: "UNSUPPORTED_URL",
+          errorMessage: "Trang này không hỗ trợ điều khiển âm lượng bằng TabSound.",
+        }),
+      });
+    });
+
+    expect(await screen.findByText("Unsupported")).toBeInTheDocument();
+    expect(
+      screen.getByText("Trang này không hỗ trợ điều khiển âm lượng bằng TabSound."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("transitions to NOT_ENABLED after Stop control and closes on Close", async () => {
+    const mock = createMockTransport(createTabState());
+    render(<App transport={mock.transport} />);
+    expect(await screen.findByText("Active")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop control" }));
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(mock.closeWindow).toHaveBeenCalledTimes(1);
+  });
 });
