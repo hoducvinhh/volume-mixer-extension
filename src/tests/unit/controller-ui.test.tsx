@@ -101,4 +101,35 @@ describe("Controller UI", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable/i })).toBeNull();
   });
+
+  it("updates UI volume, presets, mute/unmute, and reset after engine confirmation", async () => {
+    const mock = createMockTransport(createTabState({ volume: 65, lastNonZeroVolume: 65 }));
+    render(<App transport={mock.transport} />);
+
+    expect(await screen.findByTestId("volume-readout")).toHaveTextContent("65%");
+
+    // Mute -> 0%, Unmute -> 65%
+    fireEvent.click(screen.getByRole("button", { name: /mute tab/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("volume-readout")).toHaveTextContent("0%");
+    });
+    expect(screen.getByText("Muted")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /unmute tab/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("volume-readout")).toHaveTextContent("65%");
+    });
+
+    // Preset 150% -> displays boost note -> Reset 100%
+    fireEvent.click(screen.getByRole("button", { name: "Đặt âm lượng 150%" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("volume-readout")).toHaveTextContent("150%");
+    });
+    expect(screen.getByText(/có thể gây méo tiếng/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset 100%" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("volume-readout")).toHaveTextContent("100%");
+    });
+  });
 });
