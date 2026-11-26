@@ -31,4 +31,24 @@ describe("AudioEngine integration", () => {
     expect(context.createdSources[0]?.connectedTo).toContain(context.createdGains[0]);
     expect(context.createdGains[0]?.connectedTo).toContain(context.destination);
   });
+
+  it("updates GainNode smoothly without recreating MediaStream or AudioContext", async () => {
+    const context = new MockAudioContext();
+    const stream = new MockMediaStream([new MockMediaStreamTrack("t1")]);
+    const getUserMedia = vi.fn(async () => stream as unknown as MediaStream);
+    const createAudioContext = vi.fn(() => context as unknown as AudioContext);
+
+    const engine = new AudioEngine({ createAudioContext, getUserMedia });
+    await engine.startCapture(1, "s1", 100);
+
+    const status35 = engine.setVolume(1, 35);
+    expect(status35.volume).toBe(35);
+    expect(context.createdGains[0]?.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      0.35,
+      context.currentTime,
+      expect.any(Number),
+    );
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(createAudioContext).toHaveBeenCalledTimes(1);
+  });
 });
