@@ -132,4 +132,13 @@ describe("Controller UI", () => {
       expect(screen.getByTestId("volume-readout")).toHaveTextContent("100%");
     });
   });
+
+  it("does not report new volume if engine rejects command", async () => {
+    const mock = createMockTransport(createTabState({ volume: 100 }));
+    mock.sendMessage.mockImplementation(async (msg: ServiceWorkerIncomingMessage) => {
+      if (msg.type === "GET_CONTROLLER_STATE") {
+        return okResult(msg.requestId, createTabState({ volume: 100 }));
+      }
+      return failResult(msg.requestId, "PIPELINE_NOT_FOUND", "Pipeline không tồn tại");
+    });
 });
