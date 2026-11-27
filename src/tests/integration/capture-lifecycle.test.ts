@@ -228,4 +228,41 @@ describe("Capture lifecycle integration", () => {
     expect(h.audioEngine.getPipelineCount()).toBe(0);
     expect(h.isOffscreenOpen()).toBe(false);
   });
+
+  it("blocks unsupported URLs before starting capture or offscreen document", async () => {
+    const h = createWiredHarness();
+
+    await h.captureManager.handleActionClick({
+      id: 9,
+      title: "Settings",
+      url: "chrome://settings",
+    } as chrome.tabs.Tab);
+
+    expect(h.getMediaStreamId).not.toHaveBeenCalled();
+    expect(h.isOffscreenOpen()).toBe(false);
+    expect((await h.sessionStore.getTabState(9))?.status).toBe("UNSUPPORTED");
+  });
+
+  it("prunes stale ACTIVE entries on startup reconciliation when offscreen no longer exists (E-09)", async () => {
+    const h = createWiredHarness();
+
+    await h.captureManager.handleActionClick({
+      id: 3,
+      title: "Meet",
+      url: "https://meet.google.com/abc",
+    } as chrome.tabs.Tab);
+    expect((await h.sessionStore.getTabState(3))?.status).toBe("ACTIVE");
+
+    // Simulate browser restart / offscreen gone.
+    h.forceCloseOffscreen();
+
+    await reconcileSessionOnStartup({
+      sessionStore: h.sessionStore,
+      offscreen: h.offscreen,
+      controllerWindow: h.controllerWindow,
+      captureManager: h.captureManager,
+    });
+
+    expect(await h.sessionStore.getTabState(3)).toBeUndefined();
+  });
 });
