@@ -124,4 +124,36 @@ describe("AudioEngine integration", () => {
     expect(track2.stopCalls).toBe(1);
     expect(engine2.getPipelineCount()).toBe(0);
   });
+
+  it("throws PIPELINE_NOT_FOUND instead of silently ignoring commands for unmanaged tabs", () => {
+    const engine = new AudioEngine({
+      createAudioContext: () => new MockAudioContext() as unknown as AudioContext,
+      getUserMedia: async () => new MockMediaStream() as unknown as MediaStream,
+    });
+
+    expect(() => engine.setVolume(999, 50)).toThrowError(TabSoundError);
+    expect(() => engine.setMute(999, true)).toThrowError(TabSoundError);
+    expect(() => engine.resetVolume(999)).toThrowError(TabSoundError);
+  });
+
+  it("cleans up and notifies on unexpected MediaStreamTrack ended event", async () => {
+    const context = new MockAudioContext();
+    const track = new MockMediaStreamTrack("t-end");
+    const onPipelineEnded = vi.fn();
+
+    const engine = new AudioEngine({
+      createAudioContext: () => context as unknown as AudioContext,
+      getUserMedia: async () => new MockMediaStream([track]) as unknown as MediaStream,
+      onPipelineEnded,
+    });
+
+    await engine.startCapture(77, "s77", 100);
+    track.emitEnded();
+
+    expect(onPipelineEnded).toHaveBeenCalledWith(77);
+    expect(engine.getPipelineCount()).toBe(0);
+    expect(track.readyState).toBe("ended");
+    expect(context.createdSources[0]?.disconnectCalls).toBe(1);
+    expect(context.createdGains[0]?.disconnectCalls).toBe(1);
+  });
 });
