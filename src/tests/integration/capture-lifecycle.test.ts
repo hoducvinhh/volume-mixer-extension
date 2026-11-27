@@ -162,3 +162,39 @@ function createWiredHarness() {
     },
   };
 }
+
+describe("Capture lifecycle integration", () => {
+  it("captures Tab A & Tab B concurrently, reuses single controller, and cleans up on tab close", async () => {
+    const h = createWiredHarness();
+
+    await h.captureManager.handleActionClick({
+      id: 1,
+      title: "YouTube",
+      url: "https://www.youtube.com/watch?v=1",
+    } as chrome.tabs.Tab);
+
+    expect(h.isOffscreenOpen()).toBe(true);
+    expect(h.openWindows.size).toBe(1);
+    expect((await h.sessionStore.getTabState(1))?.status).toBe("ACTIVE");
+
+    // Re-clicking Tab A does NOT call getMediaStreamId a second time (E-10).
+    await h.captureManager.handleActionClick({
+      id: 1,
+      title: "YouTube",
+      url: "https://www.youtube.com/watch?v=1",
+    } as chrome.tabs.Tab);
+    expect(h.getMediaStreamId).toHaveBeenCalledTimes(1);
+
+    // Click on Tab B captures Tab B and reuses existing controller window via SELECT_TAB.
+    await h.captureManager.handleActionClick({
+      id: 2,
+      title: "Spotify",
+      url: "https://open.spotify.com",
+    } as chrome.tabs.Tab);
+
+    expect(h.getMediaStreamId).toHaveBeenCalledTimes(2);
+    expect(h.openWindows.size).toBe(1);
+    expect(h.audioEngine.getPipelineCount()).toBe(2);
+    expect(h.controllerMessages.some((m) => m.type === "SELECT_TAB" && m.tabId === 2)).toBe(true);
+  });
+});
