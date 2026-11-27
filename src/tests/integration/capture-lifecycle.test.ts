@@ -196,5 +196,36 @@ describe("Capture lifecycle integration", () => {
     expect(h.openWindows.size).toBe(1);
     expect(h.audioEngine.getPipelineCount()).toBe(2);
     expect(h.controllerMessages.some((m) => m.type === "SELECT_TAB" && m.tabId === 2)).toBe(true);
+
+    // Set volume independently for Tab A = 30%.
+    const volRes = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_VOLUME",
+      requestId: "v1",
+      tabId: 1,
+      volume: 30,
+    });
+    expect(volRes.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(1))?.volume).toBe(30);
+    expect((await h.sessionStore.getTabState(2))?.volume).toBe(100);
+
+    // Removing Tab A cleans Tab A only; Tab B keeps running and offscreen remains open.
+    await h.captureManager.handleTabRemoved(1);
+    expect(await h.sessionStore.getTabState(1)).toBeUndefined();
+    expect((await h.sessionStore.getTabState(2))?.status).toBe("ACTIVE");
+    expect(h.audioEngine.getPipelineCount()).toBe(1);
+    expect(h.isOffscreenOpen()).toBe(true);
+
+    // Stopping Tab B moves Tab B to NOT_ENABLED and closes idle offscreen document.
+    const stopRes = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "STOP_CAPTURE",
+      requestId: "stop-2",
+      tabId: 2,
+    });
+    expect(stopRes.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(2))?.status).toBe("NOT_ENABLED");
+    expect(h.audioEngine.getPipelineCount()).toBe(0);
+    expect(h.isOffscreenOpen()).toBe(false);
   });
 });
