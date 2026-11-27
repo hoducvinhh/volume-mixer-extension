@@ -51,4 +51,43 @@ describe("AudioEngine integration", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(createAudioContext).toHaveBeenCalledTimes(1);
   });
+
+  it("isolates gain controls across concurrent tabs and closes AudioContext only when idle", async () => {
+    const context = new MockAudioContext();
+    const trackA = new MockMediaStreamTrack("track-a");
+    const trackB = new MockMediaStreamTrack("track-b");
+    const streams = [
+      new MockMediaStream([trackA], "stream-a"),
+      new MockMediaStream([trackB], "stream-b"),
+    ];
+    let idx = 0;
+
+    const engine = new AudioEngine({
+      createAudioContext: () => context as unknown as AudioContext,
+      getUserMedia: async () => streams[idx++] as unknown as MediaStream,
+    });
+
+    await engine.startCapture(10, "s-a", 100);
+    await engine.startCapture(20, "s-b", 100);
+    expect(engine.getPipelineCount()).toBe(2);
+
+    engine.setVolume(10, 25);
+    expect(context.createdGains[0]?.gain.value).toBeCloseTo(0.25, 5);
+    expect(context.createdGains[1]?.gain.value).toBeCloseTo(1.0, 5);
+
+    // Stop tab 10 -> trackA stopped & disconnected, tab 20 continues running, AudioContext stays open.
+    await engine.stopCapture(10);
+    expect(trackA.stopCalls).toBe(1);
+    expect(context.createdSources[0]?.disconnectCalls).toBe(1);
+    expect(context.createdGains[0]?.disconnectCalls).toBe(1);
+    expect(trackB.stopCalls).toBe(0);
+    expect(context.closeCalls).toBe(0);
+    expect(engine.getPipelineCount()).toBe(1);
+
+    // Stop last tab -> AudioContext closes cleanly.
+    await engine.stopCapture(20);
+    expect(trackB.stopCalls).toBe(1);
+    expect(context.closeCalls).toBe(1);
+    expect(engine.getPipelineCount()).toBe(0);
+  });
 });
