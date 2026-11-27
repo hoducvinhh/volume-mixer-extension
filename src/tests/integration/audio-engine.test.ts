@@ -90,4 +90,38 @@ describe("AudioEngine integration", () => {
     expect(context.closeCalls).toBe(1);
     expect(engine.getPipelineCount()).toBe(0);
   });
+
+  it("cleans up stream tracks if AudioContext stays suspended or node setup fails (AC-10)", async () => {
+    const suspendedContext = new MockAudioContext();
+    suspendedContext.state = "suspended";
+    suspendedContext.resume = async () => {
+      // Simulate failed resume keeping context suspended.
+      suspendedContext.resumeCalls += 1;
+    };
+    const track1 = new MockMediaStreamTrack("t-susp");
+
+    const engine1 = new AudioEngine({
+      createAudioContext: () => suspendedContext as unknown as AudioContext,
+      getUserMedia: async () => new MockMediaStream([track1]) as unknown as MediaStream,
+    });
+
+    await expect(engine1.startCapture(5, "s5", 100)).rejects.toMatchObject({
+      code: "AUDIO_CONTEXT_SUSPENDED",
+    });
+    expect(track1.stopCalls).toBe(1);
+    expect(engine1.getPipelineCount()).toBe(0);
+
+    const failingContext = new MockAudioContext();
+    failingContext.failOnCreateSource = true;
+    const track2 = new MockMediaStreamTrack("t-fail");
+
+    const engine2 = new AudioEngine({
+      createAudioContext: () => failingContext as unknown as AudioContext,
+      getUserMedia: async () => new MockMediaStream([track2]) as unknown as MediaStream,
+    });
+
+    await expect(engine2.startCapture(6, "s6", 100)).rejects.toBeInstanceOf(TabSoundError);
+    expect(track2.stopCalls).toBe(1);
+    expect(engine2.getPipelineCount()).toBe(0);
+  });
 });
