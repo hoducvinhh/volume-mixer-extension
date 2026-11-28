@@ -71,3 +71,19 @@ flowchart TB
 ---
 
 ## Quyền truy cập & Quyền riêng tư
+
+| Quyền (`manifest.json`) | Mục đích sử dụng |
+|---|---|
+| `tabCapture` | Thu audio stream của tab được người dùng chủ động bật TabSound. |
+| `activeTab` | Giới hạn quyền truy cập chỉ cho tab người dùng vừa bấm icon extension. |
+| `offscreen` | Tạo Offscreen Document để chạy `getUserMedia` và Web Audio API trong MV3. |
+| `storage` | Lưu trạng thái phiên (`tabAudioStates`, `controllerWindowId`) trong `chrome.storage.session`. |
+
+**Cam kết quyền riêng tư:**
+- Không yêu cầu `host_permissions` cho mọi website, không đọc lịch sử duyệt web, không xin quyền microphone.
+- Không ghi file audio, không sử dụng telemetry/analytics và không tạo bất kỳ HTTP request nào ra ngoài.
+- Không lưu `streamId`, `MediaStream`, hoặc `AudioNode` vào storage.
+
+---
+
+## Cài đặt & Sử dụng chi tiết
