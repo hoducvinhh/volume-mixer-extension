@@ -160,3 +160,25 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 ---
 
 ## Phát triển & Kiểm thử
+
+```bash
+# Chạy Vite watch build khi phát triển
+npm run dev
+
+# Kiểm tra TypeScript strict mode
+npm run typecheck
+
+# Chạy toàn bộ Unit & Integration tests (Vitest)
+npm test
+
+# Build bản production vào dist/
+npm run build
+```
+
+Bộ test tự động bao gồm:
+- **Unit tests (`src/tests/unit/`):** Chuyển đổi gain (`0–200%`), từ chối/clamp giá trị ngoài biên, logic nhớ `lastNonZeroVolume`, state transitions, URL/message validators, và UI tests bằng React Testing Library.
+- **Integration tests (`src/tests/integration/`):** Kiểm chứng `AudioEngine` (cô lập nhiều tab, cleanup khi lỗi/đóng tab, đóng `AudioContext` khi rỗi) và luồng `CaptureManager` / `SessionStore` / `reconcileSessionOnStartup` với mock Chrome & Web Audio APIs.
+
+---
+
+## Cấu trúc thư mục
