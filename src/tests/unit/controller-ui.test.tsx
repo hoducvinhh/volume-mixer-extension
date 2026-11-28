@@ -366,4 +366,41 @@ describe("Multi-Tab Mixer Popup UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mở tab để TabCapture" }));
     expect(mock.focusTab).toHaveBeenCalledWith(7, 99);
   });
+
+  it("skips Edge sleeping/discarded tabs when building probeTabIds", async () => {
+    const mock = createMixerMockTransport({
+      tabs: [
+        {
+          id: 11,
+          windowId: 1,
+          index: 0,
+          title: "Active Video",
+          url: "https://www.youtube.com/watch?v=abc",
+          audible: true,
+          active: true,
+          discarded: false,
+          currentWindow: true,
+        },
+        {
+          id: 12,
+          windowId: 1,
+          index: 1,
+          title: "Sleeping Edge Tab",
+          url: "https://www.youtube.com/watch?v=sleep",
+          audible: false,
+          active: false,
+          discarded: true,
+          currentWindow: true,
+        },
+      ],
+    });
+
+    render(<App transport={mock.transport} />);
+    await screen.findByTestId("tab-item-11");
+
+    const initCall = mock.sendMessage.mock.calls.find(
+      (call) => call[0]?.type === "GET_ALL_TAB_STATES",
+    )?.[0] as { probeTabIds?: number[] } | undefined;
+    expect(initCall?.probeTabIds).toEqual([11]);
+  });
 });

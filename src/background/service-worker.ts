@@ -1,10 +1,15 @@
+import { toErrorInfo } from "../shared/errors.ts";
 import { createRequestId, failResult } from "../shared/messages.ts";
 import { validateServiceWorkerMessage } from "../shared/validators.ts";
 import { CaptureManager } from "./capture-manager.ts";
 import { DomAudioManager } from "./dom-audio-manager.ts";
 import { OffscreenManager } from "./offscreen-manager.ts";
 import { SessionStore } from "./session-store.ts";
-import { reconcileSessionOnStartup, registerTabLifecycleListeners } from "./tab-lifecycle.ts";
+import {
+  injectContentBridgesIntoOpenTabs,
+  reconcileSessionOnStartup,
+  registerTabLifecycleListeners,
+} from "./tab-lifecycle.ts";
 
 const sessionStore = new SessionStore();
 const offscreen = new OffscreenManager();
@@ -40,9 +45,15 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
     return false;
   }
 
-  void captureManager.handleMessage(validated, sender.tab?.id).then((result) => {
-    sendResponse(result);
-  });
+  void captureManager
+    .handleMessage(validated, sender.tab?.id)
+    .then((result) => {
+      sendResponse(result);
+    })
+    .catch((error) => {
+      const info = toErrorInfo(error, "UNKNOWN_ERROR");
+      sendResponse(failResult(validated.requestId, info.code, info.message));
+    });
 
   return true;
 });
@@ -55,7 +66,8 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.runtime.onInstalled.addListener(() => {
   void reconcileSessionOnStartup(lifecycleDeps);
+  void injectContentBridgesIntoOpenTabs();
 });
 
-// Reconcile immediately when service worker wakes up after Chrome suspension.
+// Reconcile immediately when service worker wakes up after Chrome/Edge suspension.
 void reconcileSessionOnStartup(lifecycleDeps);

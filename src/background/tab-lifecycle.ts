@@ -12,6 +12,51 @@ export interface LifecycleDependencies {
   captureManager: CaptureManager;
 }
 
+export async function injectContentBridgesIntoOpenTabs(): Promise<void> {
+  if (!chrome.scripting?.executeScript) {
+    return;
+  }
+
+  let tabs: chrome.tabs.Tab[];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return;
+  }
+
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (tab.id === undefined || tab.id < 0 || tab.discarded) {
+        return;
+      }
+      const url = tab.url ?? tab.pendingUrl;
+      if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+        return;
+      }
+      if (!isSupportedTabUrl(url, tab.incognito).supported) {
+        return;
+      }
+
+      await Promise.all([
+        chrome.scripting
+          .executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            world: "ISOLATED",
+            files: ["content-isolated.js"],
+          })
+          .catch(() => undefined),
+        chrome.scripting
+          .executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            world: "MAIN",
+            files: ["content-main.js"],
+          })
+          .catch(() => undefined),
+      ]);
+    }),
+  );
+}
+
 export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Promise<void> {
   const { sessionStore, offscreen } = deps;
   const storedStates = await sessionStore.getAllTabStates();
@@ -120,7 +165,7 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
       await sessionStore.upsertTabState(updated);
       await captureManager.pushStateUpdate(updated);
 
-      if (changeInfo.status === "complete" && existing.controlMode === "dom") {
+      if (changeInfo.status === "complete" && !tab.discarded && existing.controlMode === "dom") {
         await captureManager.reapplyDomStateIfManaged(tabId);
       }
     })();

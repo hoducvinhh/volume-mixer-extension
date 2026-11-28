@@ -43,11 +43,33 @@ export class OffscreenManager {
 
   async hasOffscreenDocument(): Promise<boolean> {
     const offscreenUrl = this.api.getURL(OFFSCREEN_DOCUMENT_PATH);
-    const contexts = await this.api.getContexts({
-      contextTypes: ["OFFSCREEN_DOCUMENT"],
-      documentUrls: [offscreenUrl],
-    });
-    return contexts.length > 0;
+    if (typeof this.api.getContexts === "function") {
+      try {
+        const contexts = await this.api.getContexts({
+          contextTypes: ["OFFSCREEN_DOCUMENT"],
+          documentUrls: [offscreenUrl],
+        });
+        return contexts.length > 0;
+      } catch {
+        // Fallback to ServiceWorkerGlobalScope clients lookup if getContexts is unavailable.
+      }
+    }
+
+    const swClients = (
+      globalThis as unknown as {
+        clients?: { matchAll: (opts: { includeUncontrolled?: boolean; type?: string }) => Promise<Array<{ url: string }>> };
+      }
+    ).clients;
+    if (swClients && typeof swClients.matchAll === "function") {
+      try {
+        const matched = await swClients.matchAll({ includeUncontrolled: true, type: "window" });
+        return matched.some((c) => c.url === offscreenUrl);
+      } catch {
+        return false;
+      }
+    }
+
+    return false;
   }
 
   async ensureDocument(): Promise<void> {

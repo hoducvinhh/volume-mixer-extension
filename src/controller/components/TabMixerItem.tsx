@@ -36,7 +36,11 @@ export function TabMixerItem({
   const { tabId, windowId, title, url, faviconUrl, audible, isCurrentWindowActive, state } = record;
   const host = sanitizeTabUrlForDisplay(url);
   const displayTitle = title && title.trim().length > 0 ? title : host ?? `Tab #${tabId}`;
-  const showFavicon = Boolean(faviconUrl) && !faviconFailed && !faviconUrl?.startsWith("chrome://");
+  const showFavicon =
+    Boolean(faviconUrl) &&
+    !faviconFailed &&
+    !faviconUrl?.startsWith("chrome://") &&
+    !faviconUrl?.startsWith("edge://");
 
   const isManaged = state.status === "ACTIVE" || state.status === "MUTED";
   const showMixerControls = isManaged || state.status === "NOT_ENABLED";

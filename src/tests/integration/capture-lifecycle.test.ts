@@ -393,4 +393,62 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
       h.popupMessages.some((m) => m.type === "TAB_STATE_UPDATED" && m.state.tabId === 5 && m.state.volume === 72),
     ).toBe(true);
   });
+
+  it("handles sleeping/hung Edge tabs in probeTab without hanging and supports SW clients fallback", async () => {
+    const hungDomAudio = new DomAudioManager({
+      executeScript: vi.fn(
+        (tabId: number): Promise<import("../../background/dom-audio-manager.ts").DomFrameInjectionResult[]> => {
+          if (tabId === 77) {
+            return new Promise(() => undefined);
+          }
+          return Promise.resolve([
+            {
+              frameId: 0,
+              result: {
+                mediaCount: 1,
+                controllableCount: 1,
+                hasPausedByUs: false,
+                appliedVolume: 80,
+                platformVolume: 80,
+                platformMuted: false,
+                boostLimited: false,
+                playbackState: "playing",
+              },
+            },
+          ]);
+        },
+      ),
+      setTabMuted: vi.fn(async () => undefined),
+    });
+
+    const [hungSummary, healthySummary] = await Promise.all([
+      hungDomAudio.probeTab(77),
+      hungDomAudio.probeTab(88),
+    ]);
+
+    expect(hungSummary.mediaCount).toBe(0);
+    expect(hungSummary.hasControllableMedia).toBe(false);
+    expect(healthySummary.hasControllableMedia).toBe(true);
+    expect(healthySummary.platformVolume).toBe(80);
+
+    const prevClients = (globalThis as Record<string, unknown>).clients;
+    (globalThis as Record<string, unknown>).clients = {
+      matchAll: vi.fn(async () => [{ url: "chrome-extension://test/offscreen.html" }]),
+    };
+    try {
+      const offscreenFallback = new OffscreenManager({
+        getContexts: async () => {
+          throw new Error("getContexts unsupported");
+        },
+        getURL: (p) => `chrome-extension://test/${p}`,
+      });
+      expect(await offscreenFallback.hasOffscreenDocument()).toBe(true);
+    } finally {
+      if (prevClients === undefined) {
+        delete (globalThis as Record<string, unknown>).clients;
+      } else {
+        (globalThis as Record<string, unknown>).clients = prevClients;
+      }
+    }
+  });
 });

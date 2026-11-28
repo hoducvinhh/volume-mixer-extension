@@ -83,6 +83,34 @@ function defaultDomAudioApi(): DomAudioApi {
   };
 }
 
+const PROBE_TIMEOUT_MS = 450;
+const COMMAND_TIMEOUT_MS = 1800;
+const TOP_FRAME_FALLBACK_TIMEOUT_MS = 800;
+const TIMEOUT_SENTINEL = Symbol("timeout");
+
+async function raceWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const res = await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<typeof TIMEOUT_SENTINEL>((resolve) => {
+        timer = setTimeout(() => resolve(TIMEOUT_SENTINEL), timeoutMs);
+      }),
+    ]);
+    if (res === TIMEOUT_SENTINEL) {
+      return { timedOut: true };
+    }
+    return res;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export class DomAudioManager {
   private readonly api: DomAudioApi;
 
@@ -97,12 +125,52 @@ export class DomAudioManager {
     };
   }
 
-  async probeTab(tabId: number): Promise<DomProbeSummary> {
-    await this.api.ensureIsolatedRelay?.(tabId);
+  private async ensureRelayBounded(tabId: number): Promise<void> {
+    if (!this.api.ensureIsolatedRelay) {
+      return;
+    }
+    await raceWithTimeout(
+      this.api.ensureIsolatedRelay(tabId).catch(() => undefined),
+      PROBE_TIMEOUT_MS,
+    );
+  }
 
+  private async executeCommandBounded(
+    tabId: number,
+    command: PageBridgeCommand,
+    timeoutMs: number,
+    frameIds?: number[],
+  ): Promise<DomFrameInjectionResult[]> {
+    const firstAttempt = await raceWithTimeout(
+      this.api.executeScript(tabId, runPageBridgeCommand, [command], frameIds),
+      timeoutMs,
+    );
+    if (!firstAttempt.timedOut) {
+      return firstAttempt.value;
+    }
+
+    // In Edge, a sleeping/blocked sub-iframe can hang allFrames execution; retry on top frame [0].
+    if (!frameIds || frameIds.length === 0) {
+      const topFrameAttempt = await raceWithTimeout(
+        this.api.executeScript(tabId, runPageBridgeCommand, [command], [0]),
+        TOP_FRAME_FALLBACK_TIMEOUT_MS,
+      );
+      if (!topFrameAttempt.timedOut) {
+        return topFrameAttempt.value;
+      }
+    }
+
+    return [];
+  }
+
+  async probeTab(tabId: number): Promise<DomProbeSummary> {
     let frameResults: DomFrameInjectionResult[];
     try {
-      frameResults = await this.api.executeScript(tabId, runPageBridgeCommand, [{ op: "probe" }]);
+      const [, probeFrames] = await Promise.all([
+        this.ensureRelayBounded(tabId),
+        this.executeCommandBounded(tabId, { op: "probe" }, PROBE_TIMEOUT_MS),
+      ]);
+      frameResults = probeFrames;
     } catch {
       return {
         mediaCount: 0,
@@ -144,18 +212,20 @@ export class DomAudioManager {
     muted: boolean,
   ): Promise<DomApplySummary> {
     const effectivePercent = muted ? 0 : volume;
-    await this.api.ensureIsolatedRelay?.(tabId);
+    void this.ensureRelayBounded(tabId);
 
     let frameResults: DomFrameInjectionResult[];
     try {
-      frameResults = await this.api.executeScript(tabId, runPageBridgeCommand, [
+      frameResults = await this.executeCommandBounded(
+        tabId,
         {
           op: "apply",
           volume,
           muted,
           timeConstant: GAIN_SMOOTH_TIME_CONSTANT_SEC,
         },
-      ]);
+        COMMAND_TIMEOUT_MS,
+      );
     } catch (error) {
       if (effectivePercent === 0) {
         await this.api.setTabMuted(tabId, true).catch(() => undefined);
@@ -209,7 +279,7 @@ export class DomAudioManager {
     tabId: number,
     action: "play" | "pause",
   ): Promise<DomPlaybackSummary> {
-    await this.api.ensureIsolatedRelay?.(tabId);
+    void this.ensureRelayBounded(tabId);
 
     if (action === "play") {
       const probe = await this.probeTab(tabId);
@@ -222,10 +292,10 @@ export class DomAudioManager {
 
       let frameResults: DomFrameInjectionResult[];
       try {
-        frameResults = await this.api.executeScript(
+        frameResults = await this.executeCommandBounded(
           tabId,
-          runPageBridgeCommand,
-          [{ op: "playback", action: "play" }],
+          { op: "playback", action: "play" },
+          COMMAND_TIMEOUT_MS,
           [probe.primaryPausedFrameId],
         );
       } catch (error) {
@@ -247,9 +317,11 @@ export class DomAudioManager {
 
     let frameResults: DomFrameInjectionResult[];
     try {
-      frameResults = await this.api.executeScript(tabId, runPageBridgeCommand, [
+      frameResults = await this.executeCommandBounded(
+        tabId,
         { op: "playback", action: "pause" },
-      ]);
+        COMMAND_TIMEOUT_MS,
+      );
     } catch (error) {
       const info = toErrorInfo(error, "BACKGROUND_TAB_NEEDS_INVOCATION");
       throw new TabSoundError(info.code, info.message);

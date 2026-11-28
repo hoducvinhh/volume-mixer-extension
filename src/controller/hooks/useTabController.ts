@@ -20,6 +20,7 @@ export interface BrowserTabQueryItem {
   favIconUrl?: string;
   audible?: boolean;
   active?: boolean;
+  discarded?: boolean;
   incognito?: boolean;
   currentWindow?: boolean;
 }
@@ -52,11 +53,17 @@ export interface ControllerTransport {
 function createDefaultTransport(): ControllerTransport {
   return {
     queryTabs: async () => {
-      const [allTabs, currentWin] = await Promise.all([
-        chrome.tabs.query({}),
-        chrome.windows.getLastFocused().catch(() => undefined),
+      const [normalTabs, currentWin, activeCurrentTabs] = await Promise.all([
+        chrome.tabs.query({ windowType: "normal" }).catch(() => chrome.tabs.query({})),
+        chrome.windows.getCurrent().catch(() => undefined),
+        chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []),
       ]);
-      const focusedWindowId = currentWin?.id;
+      const allTabs = normalTabs.length > 0 ? normalTabs : await chrome.tabs.query({});
+      const fallbackWin =
+        currentWin?.id !== undefined && currentWin.type === "normal"
+          ? currentWin
+          : await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => undefined);
+      const focusedWindowId = activeCurrentTabs[0]?.windowId ?? fallbackWin?.id;
       return allTabs.map((t) => ({
         id: t.id,
         windowId: t.windowId,
@@ -67,6 +74,7 @@ function createDefaultTransport(): ControllerTransport {
         favIconUrl: t.favIconUrl,
         audible: Boolean(t.audible),
         active: Boolean(t.active),
+        discarded: Boolean(t.discarded),
         incognito: Boolean(t.incognito),
         currentWindow: focusedWindowId !== undefined && t.windowId === focusedWindowId,
       }));
@@ -375,18 +383,35 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     const queriedTabs = await transport.queryTabs();
     const probeTabIds = queriedTabs
       .filter((t) => {
-        if (!isValidTabId(t.id)) return false;
+        if (!isValidTabId(t.id) || t.discarded) return false;
         const url = t.url ?? t.pendingUrl;
         if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return false;
         return isSupportedTabUrl(url, t.incognito).supported;
       })
       .map((t) => t.id as number);
 
-    const statesRes = await transport.sendMessage<Record<string, TabAudioState>>({
-      target: "service-worker",
-      type: "GET_ALL_TAB_STATES",
-      requestId: createRequestId(),
-      probeTabIds,
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const reqId = createRequestId();
+    const statesRes = await Promise.race([
+      transport.sendMessage<Record<string, TabAudioState>>({
+        target: "service-worker",
+        type: "GET_ALL_TAB_STATES",
+        requestId: reqId,
+        probeTabIds,
+      }),
+      new Promise<CommandResult<Record<string, TabAudioState>>>((resolve) => {
+        timeoutHandle = setTimeout(() => {
+          resolve({
+            ok: true,
+            requestId: reqId,
+            data: {},
+          });
+        }, 3500);
+      }),
+    ]).finally(() => {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
     });
 
     if (!mountedRef.current) {

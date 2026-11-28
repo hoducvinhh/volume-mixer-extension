@@ -408,18 +408,27 @@ export async function runPageBridgeCommand(command: PageBridgeCommand): Promise<
       const target = evt.target;
       if (target instanceof HTMLMediaElement && state) {
         state.lastActiveElement = target;
+        hookYouTubePlayerEvents(state);
         scheduleSyncEmit(state);
       }
     };
     const onVolumeChange = (evt: Event) => {
       const target = evt.target;
       if (target instanceof HTMLMediaElement && state) {
+        hookYouTubePlayerEvents(state);
+        scheduleSyncEmit(state);
+      }
+    };
+    const onNavigate = () => {
+      if (state) {
+        hookYouTubePlayerEvents(state);
         scheduleSyncEmit(state);
       }
     };
     document.addEventListener("play", onPlayPause, true);
     document.addEventListener("pause", onPlayPause, true);
     document.addEventListener("volumechange", onVolumeChange, true);
+    document.addEventListener("yt-navigate-finish", onNavigate, true);
   }
 
   hookYouTubePlayerEvents(state);
