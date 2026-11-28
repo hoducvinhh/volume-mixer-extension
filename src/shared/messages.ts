@@ -1,5 +1,5 @@
 import type { ErrorCode } from "./errors.ts";
-import type { PipelineStatusInfo, TabAudioState } from "./types.ts";
+import type { PipelineStatusInfo, TabAudioState, TabMetadata } from "./types.ts";
 
 export type MessageTarget = "service-worker" | "offscreen" | "controller";
 
@@ -81,7 +81,22 @@ export type OffscreenCommandMessage =
   | GetPipelineStatusMessage
   | OffscreenResumeAudioContextMessage;
 
-// UI / Offscreen -> Service Worker messages
+// Popup / Offscreen -> Service Worker messages
+export interface GetTabStateMessage {
+  target: "service-worker";
+  type: "GET_TAB_STATE";
+  requestId: string;
+  tab: TabMetadata;
+}
+
+export interface StartPopupCaptureMessage {
+  target: "service-worker";
+  type: "START_POPUP_CAPTURE";
+  requestId: string;
+  tab: TabMetadata;
+  streamId: string;
+}
+
 export interface UiSetVolumeMessage {
   target: "service-worker";
   type: "SET_VOLUME";
@@ -119,20 +134,6 @@ export interface UiResumeAudioContextMessage {
   tabId: number;
 }
 
-export interface GetControllerStateMessage {
-  target: "service-worker";
-  type: "GET_CONTROLLER_STATE";
-  requestId: string;
-  tabId?: number;
-}
-
-export interface RetryCaptureMessage {
-  target: "service-worker";
-  type: "RETRY_CAPTURE";
-  requestId: string;
-  tabId: number;
-}
-
 export interface CaptureStartedEvent {
   target: "service-worker";
   type: "CAPTURE_STARTED";
@@ -157,26 +158,18 @@ export interface PipelineEndedEvent {
 }
 
 export type ServiceWorkerIncomingMessage =
+  | GetTabStateMessage
+  | StartPopupCaptureMessage
   | UiSetVolumeMessage
   | UiSetMuteMessage
   | UiResetVolumeMessage
   | UiStopCaptureMessage
   | UiResumeAudioContextMessage
-  | GetControllerStateMessage
-  | RetryCaptureMessage
   | CaptureStartedEvent
   | CaptureFailedEvent
   | PipelineEndedEvent;
 
-// Service Worker -> Controller UI events
-export interface SelectTabEvent {
-  target: "controller";
-  type: "SELECT_TAB";
-  requestId: string;
-  tabId: number;
-  state: TabAudioState;
-}
-
+// Service Worker -> Popup UI events
 export interface TabStateUpdatedEvent {
   target: "controller";
   type: "TAB_STATE_UPDATED";
@@ -184,7 +177,7 @@ export interface TabStateUpdatedEvent {
   state: TabAudioState;
 }
 
-export type ControllerIncomingMessage = SelectTabEvent | TabStateUpdatedEvent;
+export type ControllerIncomingMessage = TabStateUpdatedEvent;
 
 export type RuntimeMessage =
   | OffscreenCommandMessage

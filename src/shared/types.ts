@@ -36,8 +36,6 @@ export interface PipelineStatusInfo {
 
 export interface SessionSnapshot {
   tabAudioStates: Record<string, TabAudioState>;
-  controllerWindowId: number | null;
-  selectedTabId: number | null;
 }
 
 export interface TabMetadata {

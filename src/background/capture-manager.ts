@@ -5,75 +5,54 @@ import {
   failResult,
   okResult,
   type CommandResult,
+  type ControllerIncomingMessage,
   type ServiceWorkerIncomingMessage,
 } from "../shared/messages.ts";
-import type { CaptureStatus, PipelineStatusInfo, TabAudioState } from "../shared/types.ts";
-import { isSupportedTabUrl } from "../shared/validators.ts";
+import type {
+  CaptureStatus,
+  PipelineStatusInfo,
+  TabAudioState,
+  TabMetadata,
+} from "../shared/types.ts";
 import { canTransitionStatus } from "../shared/volume.ts";
-import type { ControllerWindowManager } from "./controller-window-manager.ts";
 import type { OffscreenManager } from "./offscreen-manager.ts";
 import type { SessionStore } from "./session-store.ts";
-
-export interface CaptureTabApi {
-  getMediaStreamId: (options: { targetTabId: number }) => Promise<string>;
-  getTab: (tabId: number) => Promise<chrome.tabs.Tab>;
-}
-
-function defaultCaptureTabApi(): CaptureTabApi {
-  return {
-    getMediaStreamId: (options) =>
-      new Promise<string>((resolve, reject) => {
-        chrome.tabCapture.getMediaStreamId(options, (streamId) => {
-          const lastErr = chrome.runtime.lastError;
-          if (lastErr) {
-            reject(new Error(lastErr.message));
-            return;
-          }
-          if (!streamId) {
-            reject(new Error("Empty media stream ID returned by tabCapture."));
-            return;
-          }
-          resolve(streamId);
-        });
-      }),
-    getTab: (tabId) => chrome.tabs.get(tabId),
-  };
-}
 
 export class CaptureManager {
   private readonly sessionStore: SessionStore;
   private readonly offscreen: OffscreenManager;
-  private readonly controllerWindow: ControllerWindowManager;
-  private readonly tabApi: CaptureTabApi;
+  private readonly notifyPopup: (message: ControllerIncomingMessage) => Promise<void>;
   private readonly startingTabs = new Set<number>();
   private readonly cancelledDuringStart = new Set<number>();
 
   constructor(params: {
     sessionStore: SessionStore;
     offscreen: OffscreenManager;
-    controllerWindow: ControllerWindowManager;
-    tabApi?: Partial<CaptureTabApi>;
+    notifyPopup?: (message: ControllerIncomingMessage) => Promise<void>;
   }) {
     this.sessionStore = params.sessionStore;
     this.offscreen = params.offscreen;
-    this.controllerWindow = params.controllerWindow;
-    const defaults = defaultCaptureTabApi();
-    this.tabApi = {
-      getMediaStreamId: params.tabApi?.getMediaStreamId ?? defaults.getMediaStreamId,
-      getTab: params.tabApi?.getTab ?? defaults.getTab,
-    };
+    this.notifyPopup =
+      params.notifyPopup ??
+      (async (message) => {
+        try {
+          await chrome.runtime.sendMessage(message);
+        } catch {
+          // Popup may be closed; state persists in session storage.
+        }
+      });
   }
 
   private buildState(
-    tab: { id: number; title?: string; url?: string; favIconUrl?: string },
+    tab: TabMetadata,
     overrides: Partial<TabAudioState> & { status: CaptureStatus },
   ): TabAudioState {
     const now = Date.now();
     return {
-      tabId: tab.id,
+      tabId: tab.tabId,
       title: tab.title,
       url: tab.url,
-      faviconUrl: tab.favIconUrl,
+      faviconUrl: tab.faviconUrl,
       volume: DEFAULT_VOLUME,
       isMuted: false,
       lastNonZeroVolume: DEFAULT_VOLUME,
@@ -87,18 +66,18 @@ export class CaptureManager {
     existing: TabAudioState | undefined,
     tabId: number,
     pipeline: PipelineStatusInfo,
-    tabMeta?: { title?: string; url?: string; favIconUrl?: string },
+    tabMeta?: Partial<TabMetadata>,
   ): TabAudioState {
     const now = Date.now();
     const targetStatus: CaptureStatus = pipeline.status;
     if (existing && !canTransitionStatus(existing.status, targetStatus)) {
-      // Starting transition should already have moved through STARTING before ACTIVE.
+      // Starting transitions move through STARTING before ACTIVE/MUTED.
     }
     return {
       tabId,
       title: tabMeta?.title ?? existing?.title,
       url: tabMeta?.url ?? existing?.url,
-      faviconUrl: tabMeta?.favIconUrl ?? existing?.faviconUrl,
+      faviconUrl: tabMeta?.faviconUrl ?? existing?.faviconUrl,
       volume: pipeline.volume,
       isMuted: pipeline.isMuted,
       lastNonZeroVolume: pipeline.lastNonZeroVolume,
@@ -111,98 +90,62 @@ export class CaptureManager {
     };
   }
 
-  async handleActionClick(tab: chrome.tabs.Tab): Promise<void> {
-    if (tab.id === undefined || tab.id < 0) {
-      return;
-    }
-    const tabId = tab.id;
-
-    // 1. Reject unsupported or incognito URLs before touching capture APIs.
-    const urlCheck = isSupportedTabUrl(tab.url, tab.incognito);
-    if (!urlCheck.supported) {
-      const reason = urlCheck.reason ?? "UNSUPPORTED_URL";
-      const info = getErrorInfo(reason);
-      const unsupportedState = this.buildState(
-        { id: tabId, title: tab.title, url: tab.url, favIconUrl: tab.favIconUrl },
-        {
-          status: "UNSUPPORTED",
-          errorCode: info.code,
-          errorMessage: info.message,
-        },
-      );
-      await this.sessionStore.upsertTabState(unsupportedState);
-      await this.controllerWindow.openOrFocusForTab(tabId, unsupportedState);
-      return;
-    }
-
-    // 2. If this tab already has a live pipeline in offscreen, just open/select controller.
-    const livePipeline = await this.offscreen.getPipelineStatus(tabId);
-    if (livePipeline) {
-      const existing = await this.sessionStore.getTabState(tabId);
-      const synced = this.mergePipelineIntoState(existing, tabId, livePipeline, {
-        title: tab.title,
-        url: tab.url,
-        favIconUrl: tab.favIconUrl,
-      });
-      await this.sessionStore.upsertTabState(synced);
-      await this.controllerWindow.openOrFocusForTab(tabId, synced);
-      return;
-    }
-
-    // 3. Prevent duplicate concurrent initialization on rapid double-clicks.
-    if (this.startingTabs.has(tabId)) {
-      const existing = await this.sessionStore.getTabState(tabId);
-      if (existing) {
-        await this.controllerWindow.openOrFocusForTab(tabId, existing);
-      }
-      return;
-    }
-
-    await this.initiateCaptureForTab({
-      id: tabId,
-      title: tab.title,
-      url: tab.url,
-      favIconUrl: tab.favIconUrl,
+  async pushStateUpdate(state: TabAudioState): Promise<void> {
+    await this.notifyPopup({
+      target: "controller",
+      type: "TAB_STATE_UPDATED",
+      requestId: createRequestId(),
+      state,
     });
   }
 
-  private async initiateCaptureForTab(tab: {
-    id: number;
-    title?: string;
-    url?: string;
-    favIconUrl?: string;
-  }): Promise<void> {
-    const tabId = tab.id;
+  private async getLiveTabState(tab: TabMetadata): Promise<TabAudioState | null> {
+    const live = await this.offscreen.getPipelineStatus(tab.tabId);
+    const existing = await this.sessionStore.getTabState(tab.tabId);
+
+    if (live) {
+      const synced = this.mergePipelineIntoState(existing, tab.tabId, live, tab);
+      await this.sessionStore.upsertTabState(synced);
+      return synced;
+    }
+
+    if (existing && (existing.status === "ACTIVE" || existing.status === "MUTED")) {
+      await this.sessionStore.deleteTabState(tab.tabId);
+    }
+
+    return null;
+  }
+
+  private async startCaptureFromPopup(
+    requestId: string,
+    tab: TabMetadata,
+    streamId: string,
+  ): Promise<CommandResult<TabAudioState>> {
+    const tabId = tab.tabId;
+
+    // Reuse existing live pipeline if already active.
+    const existingLive = await this.getLiveTabState(tab);
+    if (existingLive) {
+      return okResult(requestId, existingLive);
+    }
+
+    if (this.startingTabs.has(tabId)) {
+      const existing = await this.sessionStore.getTabState(tabId);
+      if (existing) {
+        return okResult(requestId, existing);
+      }
+    }
+
     this.startingTabs.add(tabId);
     this.cancelledDuringStart.delete(tabId);
 
     try {
-      // Acquire streamId immediately inside user gesture BEFORE creating/focusing windows.
-      let streamId: string;
-      try {
-        streamId = await this.tabApi.getMediaStreamId({ targetTabId: tabId });
-      } catch (error) {
-        const info = toErrorInfo(error, "STREAM_ID_FAILED");
-        const errorState = this.buildState(tab, {
-          status: "ERROR",
-          errorCode: info.code,
-          errorMessage: info.message,
-        });
-        await this.sessionStore.upsertTabState(errorState);
-        await this.controllerWindow.openOrFocusForTab(tabId, errorState);
-        return;
-      }
-
       const startingState = this.buildState(tab, { status: "STARTING" });
       await this.sessionStore.upsertTabState(startingState);
-
-      // Open controller with STARTING status while offscreen document initializes.
-      const openPromise = this.controllerWindow.openOrFocusForTab(tabId, startingState);
 
       try {
         await this.offscreen.ensureDocument();
       } catch (error) {
-        await openPromise;
         const info = toErrorInfo(error, "OFFSCREEN_CREATE_FAILED");
         const errorState = this.buildState(tab, {
           status: "ERROR",
@@ -211,8 +154,8 @@ export class CaptureManager {
           errorMessage: info.message,
         });
         await this.sessionStore.upsertTabState(errorState);
-        await this.controllerWindow.pushStateUpdate(errorState);
-        return;
+        await this.pushStateUpdate(errorState);
+        return failResult(requestId, info.code, info.message);
       }
 
       const startResult = await this.offscreen.sendCommand<PipelineStatusInfo>({
@@ -224,9 +167,6 @@ export class CaptureManager {
         initialVolume: DEFAULT_VOLUME,
       });
 
-      await openPromise;
-
-      // If tab closed while capture was starting, clean up immediately without surfacing error.
       if (this.cancelledDuringStart.has(tabId)) {
         await this.offscreen.sendCommand({
           target: "offscreen",
@@ -236,7 +176,7 @@ export class CaptureManager {
         });
         await this.sessionStore.deleteTabState(tabId);
         await this.offscreen.closeIfIdle();
-        return;
+        return failResult(requestId, "STREAM_ENDED", "Tab đã đóng trong lúc khởi tạo.");
       }
 
       if (!startResult.ok) {
@@ -247,14 +187,15 @@ export class CaptureManager {
           errorMessage: startResult.message,
         });
         await this.sessionStore.upsertTabState(errorState);
-        await this.controllerWindow.pushStateUpdate(errorState);
+        await this.pushStateUpdate(errorState);
         await this.offscreen.closeIfIdle();
-        return;
+        return failResult(requestId, startResult.errorCode, startResult.message);
       }
 
-      const activeState = this.mergePipelineIntoState(startingState, tabId, startResult.data);
+      const activeState = this.mergePipelineIntoState(startingState, tabId, startResult.data, tab);
       await this.sessionStore.upsertTabState(activeState);
-      await this.controllerWindow.pushStateUpdate(activeState);
+      await this.pushStateUpdate(activeState);
+      return okResult(requestId, activeState);
     } finally {
       this.startingTabs.delete(tabId);
       this.cancelledDuringStart.delete(tabId);
@@ -276,43 +217,18 @@ export class CaptureManager {
     }
 
     await this.sessionStore.deleteTabState(tabId);
-    await this.controllerWindow.closeIfShowingTab(tabId);
     await this.offscreen.closeIfIdle();
   }
 
   async handleMessage(message: ServiceWorkerIncomingMessage): Promise<CommandResult> {
     switch (message.type) {
-      case "GET_CONTROLLER_STATE": {
-        const targetTabId = message.tabId ?? (await this.sessionStore.getSelectedTabId());
-        if (targetTabId === null || targetTabId === undefined) {
-          return okResult(message.requestId, null);
-        }
+      case "GET_TAB_STATE": {
+        const liveState = await this.getLiveTabState(message.tab);
+        return okResult(message.requestId, liveState);
+      }
 
-        const stored = await this.sessionStore.getTabState(targetTabId);
-        if (!stored) {
-          return okResult(message.requestId, null);
-        }
-
-        if (stored.status === "ACTIVE" || stored.status === "MUTED") {
-          const live = await this.offscreen.getPipelineStatus(targetTabId);
-          if (live) {
-            const synced = this.mergePipelineIntoState(stored, targetTabId, live);
-            await this.sessionStore.upsertTabState(synced);
-            return okResult(message.requestId, synced);
-          }
-          const info = getErrorInfo("STREAM_ENDED");
-          const endedState: TabAudioState = {
-            ...stored,
-            status: "ERROR",
-            updatedAt: Date.now(),
-            errorCode: info.code,
-            errorMessage: info.message,
-          };
-          await this.sessionStore.upsertTabState(endedState);
-          return okResult(message.requestId, endedState);
-        }
-
-        return okResult(message.requestId, stored);
+      case "START_POPUP_CAPTURE": {
+        return this.startCaptureFromPopup(message.requestId, message.tab, message.streamId);
       }
 
       case "SET_VOLUME":
@@ -351,23 +267,10 @@ export class CaptureManager {
           errorCode: undefined,
           errorMessage: undefined,
         };
-        await this.sessionStore.upsertTabState(stoppedState);
-        await this.controllerWindow.pushStateUpdate(stoppedState);
+        await this.sessionStore.deleteTabState(message.tabId);
+        await this.pushStateUpdate(stoppedState);
         await this.offscreen.closeIfIdle();
         return okResult(message.requestId, stoppedState);
-      }
-
-      case "RETRY_CAPTURE": {
-        let tab: chrome.tabs.Tab;
-        try {
-          tab = await this.tabApi.getTab(message.tabId);
-        } catch {
-          const info = getErrorInfo("STREAM_ID_FAILED");
-          return failResult(message.requestId, info.code, info.message);
-        }
-        await this.handleActionClick(tab);
-        const nextState = await this.sessionStore.getTabState(message.tabId);
-        return okResult(message.requestId, nextState ?? null);
       }
 
       case "PIPELINE_ENDED": {
@@ -382,7 +285,7 @@ export class CaptureManager {
             errorMessage: info.message,
           };
           await this.sessionStore.upsertTabState(errorState);
-          await this.controllerWindow.pushStateUpdate(errorState);
+          await this.pushStateUpdate(errorState);
         }
         await this.offscreen.closeIfIdle();
         return okResult(message.requestId, { acknowledged: true });
@@ -396,7 +299,7 @@ export class CaptureManager {
           message.pipeline,
         );
         await this.sessionStore.upsertTabState(synced);
-        await this.controllerWindow.pushStateUpdate(synced);
+        await this.pushStateUpdate(synced);
         return okResult(message.requestId, synced);
       }
 
@@ -411,7 +314,7 @@ export class CaptureManager {
             errorMessage: message.message,
           };
           await this.sessionStore.upsertTabState(errorState);
-          await this.controllerWindow.pushStateUpdate(errorState);
+          await this.pushStateUpdate(errorState);
         }
         await this.offscreen.closeIfIdle();
         return okResult(message.requestId, { acknowledged: true });
@@ -473,7 +376,7 @@ export class CaptureManager {
     const existing = await this.sessionStore.getTabState(message.tabId);
     const updatedState = this.mergePipelineIntoState(existing, message.tabId, result.data);
     await this.sessionStore.upsertTabState(updatedState);
-    await this.controllerWindow.pushStateUpdate(updatedState);
+    await this.pushStateUpdate(updatedState);
     return okResult(message.requestId, updatedState);
   }
 
@@ -491,6 +394,6 @@ export class CaptureManager {
       errorMessage: info.message,
     };
     await this.sessionStore.upsertTabState(errorState);
-    await this.controllerWindow.pushStateUpdate(errorState);
+    await this.pushStateUpdate(errorState);
   }
 }

@@ -24,31 +24,14 @@ export class SessionStore {
   }
 
   async getSnapshot(): Promise<SessionSnapshot> {
-    const data = await this.storage.get([
-      STORAGE_KEYS.TAB_AUDIO_STATES,
-      STORAGE_KEYS.CONTROLLER_WINDOW_ID,
-      STORAGE_KEYS.SELECTED_TAB_ID,
-    ]);
-
+    const data = await this.storage.get([STORAGE_KEYS.TAB_AUDIO_STATES]);
     const rawStates = data[STORAGE_KEYS.TAB_AUDIO_STATES];
     const tabAudioStates =
       typeof rawStates === "object" && rawStates !== null && !Array.isArray(rawStates)
         ? (rawStates as Record<string, TabAudioState>)
         : {};
 
-    const rawWinId = data[STORAGE_KEYS.CONTROLLER_WINDOW_ID];
-    const controllerWindowId =
-      typeof rawWinId === "number" && Number.isInteger(rawWinId) ? rawWinId : null;
-
-    const rawSelected = data[STORAGE_KEYS.SELECTED_TAB_ID];
-    const selectedTabId =
-      typeof rawSelected === "number" && Number.isInteger(rawSelected) ? rawSelected : null;
-
-    return {
-      tabAudioStates,
-      controllerWindowId,
-      selectedTabId,
-    };
+    return { tabAudioStates };
   }
 
   async getAllTabStates(): Promise<Record<string, TabAudioState>> {
@@ -88,28 +71,6 @@ export class SessionStore {
   async replaceAllTabStates(nextStates: Record<string, TabAudioState>): Promise<void> {
     return this.enqueue(async () => {
       await this.storage.set({ [STORAGE_KEYS.TAB_AUDIO_STATES]: nextStates });
-    });
-  }
-
-  async getControllerWindowId(): Promise<number | null> {
-    const snapshot = await this.getSnapshot();
-    return snapshot.controllerWindowId;
-  }
-
-  async setControllerWindowId(windowId: number | null): Promise<void> {
-    return this.enqueue(async () => {
-      await this.storage.set({ [STORAGE_KEYS.CONTROLLER_WINDOW_ID]: windowId });
-    });
-  }
-
-  async getSelectedTabId(): Promise<number | null> {
-    const snapshot = await this.getSnapshot();
-    return snapshot.selectedTabId;
-  }
-
-  async setSelectedTabId(tabId: number | null): Promise<void> {
-    return this.enqueue(async () => {
-      await this.storage.set({ [STORAGE_KEYS.SELECTED_TAB_ID]: tabId });
     });
   }
 }

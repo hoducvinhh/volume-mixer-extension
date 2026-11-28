@@ -75,6 +75,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isValidTabMetadata(value: unknown): boolean {
+  return isPlainObject(value) && isValidTabId(value.tabId);
+}
+
 export function validateOffscreenMessage(raw: unknown): OffscreenCommandMessage | null {
   if (!isPlainObject(raw) || raw.target !== "offscreen" || !isNonEmptyString(raw.requestId)) {
     return null;
@@ -123,6 +127,16 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
   }
 
   switch (raw.type) {
+    case "GET_TAB_STATE":
+      if (isValidTabMetadata(raw.tab)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
+    case "START_POPUP_CAPTURE":
+      if (isValidTabMetadata(raw.tab) && isNonEmptyString(raw.streamId)) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
     case "SET_VOLUME":
       if (isValidTabId(raw.tabId) && isValidVolume(raw.volume)) {
         return raw as unknown as ServiceWorkerIncomingMessage;
@@ -136,14 +150,8 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
     case "RESET_VOLUME":
     case "STOP_CAPTURE":
     case "RESUME_AUDIO_CONTEXT":
-    case "RETRY_CAPTURE":
     case "PIPELINE_ENDED":
       if (isValidTabId(raw.tabId)) {
-        return raw as unknown as ServiceWorkerIncomingMessage;
-      }
-      return null;
-    case "GET_CONTROLLER_STATE":
-      if (raw.tabId === undefined || isValidTabId(raw.tabId)) {
         return raw as unknown as ServiceWorkerIncomingMessage;
       }
       return null;

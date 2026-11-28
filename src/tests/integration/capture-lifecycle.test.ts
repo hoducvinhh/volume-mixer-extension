@@ -1,13 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { CaptureManager } from "../../background/capture-manager.ts";
-import { ControllerWindowManager } from "../../background/controller-window-manager.ts";
 import { OffscreenManager } from "../../background/offscreen-manager.ts";
 import { SessionStore } from "../../background/session-store.ts";
 import { reconcileSessionOnStartup } from "../../background/tab-lifecycle.ts";
 import { AudioEngine } from "../../offscreen/audio-engine.ts";
 import { toErrorInfo } from "../../shared/errors.ts";
 import {
-  createRequestId,
   failResult,
   okResult,
   type CommandResult,
@@ -27,13 +25,7 @@ function createWiredHarness() {
   const audioContext = new MockAudioContext();
 
   let offscreenOpen = false;
-  let streamCounter = 0;
-  const tracksByStreamId = new Map<string, MockMediaStreamTrack>();
-  const controllerMessages: ControllerIncomingMessage[] = [];
-  const openWindows = new Map<number, chrome.windows.Window>();
-  let nextWindowId = 100;
-
-  let captureManager!: CaptureManager;
+  const popupMessages: ControllerIncomingMessage[] = [];
 
   const audioEngine = new AudioEngine({
     createAudioContext: () => audioContext as unknown as AudioContext,
@@ -43,16 +35,7 @@ function createWiredHarness() {
       };
       const streamId = audio.mandatory.chromeMediaSourceId;
       const track = new MockMediaStreamTrack(`track-${streamId}`);
-      tracksByStreamId.set(streamId, track);
       return new MockMediaStream([track], `media-${streamId}`) as unknown as MediaStream;
-    },
-    onPipelineEnded: (tabId) => {
-      void captureManager.handleMessage({
-        target: "service-worker",
-        type: "PIPELINE_ENDED",
-        requestId: createRequestId(),
-        tabId,
-      });
     },
   });
 
@@ -105,57 +88,20 @@ function createWiredHarness() {
     sendMessage: dispatchOffscreen,
   });
 
-  const controllerWindow = new ControllerWindowManager(sessionStore, {
-    getWindow: async (id) => {
-      const win = openWindows.get(id);
-      if (!win) throw new Error("Window not found");
-      return win;
-    },
-    createWindow: async (data) => {
-      const id = nextWindowId++;
-      const win = { id, ...data } as chrome.windows.Window;
-      openWindows.set(id, win);
-      return win;
-    },
-    updateWindow: async (id) => {
-      const win = openWindows.get(id);
-      if (!win) throw new Error("Window not found");
-      return win;
-    },
-    removeWindow: async (id) => {
-      openWindows.delete(id);
-    },
-    getURL: (p) => `chrome-extension://test/${p}`,
-    sendMessage: async (msg) => {
-      controllerMessages.push(msg);
-    },
-  });
-
-  const getMediaStreamId = vi.fn(async ({ targetTabId }: { targetTabId: number }) => {
-    streamCounter += 1;
-    return `sid-${targetTabId}-${streamCounter}`;
-  });
-
-  captureManager = new CaptureManager({
+  const captureManager = new CaptureManager({
     sessionStore,
     offscreen,
-    controllerWindow,
-    tabApi: {
-      getMediaStreamId,
-      getTab: async (tabId) => ({ id: tabId, url: "https://example.com" }) as chrome.tabs.Tab,
+    notifyPopup: async (msg) => {
+      popupMessages.push(msg);
     },
   });
 
   return {
     sessionStore,
     offscreen,
-    controllerWindow,
     captureManager,
     audioEngine,
-    getMediaStreamId,
-    openWindows,
-    controllerMessages,
-    tracksByStreamId,
+    popupMessages,
     isOffscreenOpen: () => offscreenOpen,
     forceCloseOffscreen: () => {
       offscreenOpen = false;
@@ -163,41 +109,54 @@ function createWiredHarness() {
   };
 }
 
-describe("Capture lifecycle integration", () => {
-  it("captures Tab A & Tab B concurrently, reuses single controller, and cleans up on tab close", async () => {
+describe("Popup Capture lifecycle integration", () => {
+  it("captures Tab A & Tab B concurrently from popup, preserves state on reopen, and cleans up", async () => {
     const h = createWiredHarness();
 
-    await h.captureManager.handleActionClick({
-      id: 1,
-      title: "YouTube",
-      url: "https://www.youtube.com/watch?v=1",
-    } as chrome.tabs.Tab);
+    // 1. Popup opens on Tab A -> GET_TAB_STATE returns null -> START_POPUP_CAPTURE starts pipeline.
+    const stateBeforeA = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "GET_TAB_STATE",
+      requestId: "g1",
+      tab: { tabId: 1, title: "YouTube", url: "https://www.youtube.com/watch?v=1" },
+    });
+    expect(stateBeforeA.ok && stateBeforeA.data).toBeNull();
 
+    const startA = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "START_POPUP_CAPTURE",
+      requestId: "s1",
+      tab: { tabId: 1, title: "YouTube", url: "https://www.youtube.com/watch?v=1" },
+      streamId: "sid-1",
+    });
+    expect(startA.ok).toBe(true);
     expect(h.isOffscreenOpen()).toBe(true);
-    expect(h.openWindows.size).toBe(1);
     expect((await h.sessionStore.getTabState(1))?.status).toBe("ACTIVE");
 
-    // Re-clicking Tab A does NOT call getMediaStreamId a second time (E-10).
-    await h.captureManager.handleActionClick({
-      id: 1,
-      title: "YouTube",
-      url: "https://www.youtube.com/watch?v=1",
-    } as chrome.tabs.Tab);
-    expect(h.getMediaStreamId).toHaveBeenCalledTimes(1);
+    // 2. Re-opening popup on Tab A returns live ACTIVE state without creating duplicate pipeline.
+    const reopenA = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "GET_TAB_STATE",
+      requestId: "g2",
+      tab: { tabId: 1, title: "YouTube", url: "https://www.youtube.com/watch?v=1" },
+    });
+    expect(reopenA.ok).toBe(true);
+    if (reopenA.ok) {
+      expect((reopenA.data as { status: string }).status).toBe("ACTIVE");
+    }
 
-    // Click on Tab B captures Tab B and reuses existing controller window via SELECT_TAB.
-    await h.captureManager.handleActionClick({
-      id: 2,
-      title: "Spotify",
-      url: "https://open.spotify.com",
-    } as chrome.tabs.Tab);
-
-    expect(h.getMediaStreamId).toHaveBeenCalledTimes(2);
-    expect(h.openWindows.size).toBe(1);
+    // 3. Popup opens on Tab B -> captures Tab B concurrently.
+    const startB = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "START_POPUP_CAPTURE",
+      requestId: "s2",
+      tab: { tabId: 2, title: "Spotify", url: "https://open.spotify.com" },
+      streamId: "sid-2",
+    });
+    expect(startB.ok).toBe(true);
     expect(h.audioEngine.getPipelineCount()).toBe(2);
-    expect(h.controllerMessages.some((m) => m.type === "SELECT_TAB" && m.tabId === 2)).toBe(true);
 
-    // Set volume independently for Tab A = 30%.
+    // 4. Independent volume change on Tab A = 30%.
     const volRes = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "SET_VOLUME",
@@ -209,14 +168,14 @@ describe("Capture lifecycle integration", () => {
     expect((await h.sessionStore.getTabState(1))?.volume).toBe(30);
     expect((await h.sessionStore.getTabState(2))?.volume).toBe(100);
 
-    // Removing Tab A cleans Tab A only; Tab B keeps running and offscreen remains open.
+    // 5. Closing Tab A cleans Tab A only; Tab B keeps playing.
     await h.captureManager.handleTabRemoved(1);
     expect(await h.sessionStore.getTabState(1)).toBeUndefined();
     expect((await h.sessionStore.getTabState(2))?.status).toBe("ACTIVE");
     expect(h.audioEngine.getPipelineCount()).toBe(1);
     expect(h.isOffscreenOpen()).toBe(true);
 
-    // Stopping Tab B moves Tab B to NOT_ENABLED and closes idle offscreen document.
+    // 6. Stopping Tab B transitions to NOT_ENABLED and closes idle offscreen document.
     const stopRes = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "STOP_CAPTURE",
@@ -224,42 +183,28 @@ describe("Capture lifecycle integration", () => {
       tabId: 2,
     });
     expect(stopRes.ok).toBe(true);
-    expect((await h.sessionStore.getTabState(2))?.status).toBe("NOT_ENABLED");
+    expect(await h.sessionStore.getTabState(2)).toBeUndefined();
     expect(h.audioEngine.getPipelineCount()).toBe(0);
     expect(h.isOffscreenOpen()).toBe(false);
-  });
-
-  it("blocks unsupported URLs before starting capture or offscreen document", async () => {
-    const h = createWiredHarness();
-
-    await h.captureManager.handleActionClick({
-      id: 9,
-      title: "Settings",
-      url: "chrome://settings",
-    } as chrome.tabs.Tab);
-
-    expect(h.getMediaStreamId).not.toHaveBeenCalled();
-    expect(h.isOffscreenOpen()).toBe(false);
-    expect((await h.sessionStore.getTabState(9))?.status).toBe("UNSUPPORTED");
   });
 
   it("prunes stale ACTIVE entries on startup reconciliation when offscreen no longer exists (E-09)", async () => {
     const h = createWiredHarness();
 
-    await h.captureManager.handleActionClick({
-      id: 3,
-      title: "Meet",
-      url: "https://meet.google.com/abc",
-    } as chrome.tabs.Tab);
+    await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "START_POPUP_CAPTURE",
+      requestId: "s3",
+      tab: { tabId: 3, title: "Meet", url: "https://meet.google.com/abc" },
+      streamId: "sid-3",
+    });
     expect((await h.sessionStore.getTabState(3))?.status).toBe("ACTIVE");
 
-    // Simulate browser restart / offscreen gone.
     h.forceCloseOffscreen();
 
     await reconcileSessionOnStartup({
       sessionStore: h.sessionStore,
       offscreen: h.offscreen,
-      controllerWindow: h.controllerWindow,
       captureManager: h.captureManager,
     });
 

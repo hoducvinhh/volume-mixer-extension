@@ -40,7 +40,7 @@ TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu l
 - **Mute / Unmute tức thì:** Khi mute, hệ thống giữ nguyên capture stream với gain `0` và lưu `lastNonZeroVolume` để khôi phục đúng mức trước đó khi unmute (mặc định `100%` nếu chưa có).
 - **Presets nhanh & Reset:** Hỗ trợ đặt nhanh `0%`, `25%`, `50%`, `75%`, `100%`, `150%` và nút `Reset 100%` (không tắt capture).
 - **Quản lý đồng thời nhiều tab:** Mỗi tab có một audio graph độc lập ánh xạ theo `tabId` trong một `AudioContext` duy nhất.
-- **Một cửa sổ Controller duy nhất:** Bấm icon TabSound trên tab mới sẽ chuyển controller sang hiển thị tab đó (`SELECT_TAB`) thay vì mở thêm cửa sổ trùng lặp. Đóng cửa sổ controller không làm dừng âm thanh đang quản lý.
+- **Popup gọn ngay dưới icon extension:** Bấm icon TabSound trên thanh công cụ để mở popup điều khiển trực tiếp (không bật thêm cửa sổ riêng). Khi đóng popup, âm lượng vẫn giữ nguyên.
 - **Tự động giải phóng tài nguyên:** Khi đóng tab (`chrome.tabs.onRemoved`) hoặc bấm `Stop control`, extension dừng mọi `MediaStreamTrack`, ngắt kết nối `AudioNode`, xóa state khỏi `chrome.storage.session` và tự đóng Offscreen Document / `AudioContext` khi không còn tab nào hoạt động.
 
 ---
@@ -49,22 +49,21 @@ TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu l
 
 ```mermaid
 flowchart TB
-    U["Người dùng bấm icon TabSound"] --> SW["Extension Service Worker"]
-    SW --> VAL["Kiểm tra tabId, URL & chế độ ẩn danh"]
+    U["Người dùng bấm icon TabSound"] --> POP["Toolbar Popup (controller/index.html)"]
+    POP --> VAL["Kiểm tra tabId, URL & chế độ ẩn danh"]
     VAL --> CAP["chrome.tabCapture.getMediaStreamId()"]
+    CAP --> SW["Extension Service Worker"]
     SW --> OFF_MGR["Khởi tạo / tái sử dụng Offscreen Document (USER_MEDIA)"]
-    CAP --> OFF["Offscreen Document (AudioEngine)"]
-    OFF_MGR --> OFF
+    OFF_MGR --> OFF["Offscreen Document (AudioEngine)"]
     OFF --> GUM["navigator.mediaDevices.getUserMedia(chromeMediaSource: tab)"]
     GUM --> GRAPH["MediaStreamAudioSourceNode -> GainNode (theo tabId) -> AudioContext.destination"]
     SW --> STORE["chrome.storage.session"]
-    SW --> UI["Controller Window (React UI)"]
-    UI -->|"SET_VOLUME / SET_MUTE / RESET / STOP"| SW
+    POP -->|"SET_VOLUME / SET_MUTE / RESET / STOP"| SW
 ```
 
 ### Quy ước thiết kế cốt lõi
 
-- **Không dùng `action.default_popup`:** Extension dùng `chrome.action.onClicked` để nhận user gesture hợp lệ của `activeTab` trước khi gọi `chrome.tabCapture.getMediaStreamId()`.
+- **Dùng `action.default_popup`:** Khi người dùng bấm icon extension, trình duyệt mở popup gắn ngay dưới icon và tự động cấp quyền `activeTab` cho tab hiện tại để gọi `chrome.tabCapture.getMediaStreamId()`.
 - **Reason `USER_MEDIA`:** Offscreen Document dùng `reasons: ["USER_MEDIA"]` thay vì `AUDIO_PLAYBACK` để tránh bị Chrome tự đóng khi người dùng mute tab trong thời gian dài.
 - **Không cập nhật UI giả định:** UI chỉ hiển thị trạng thái mới (`Active`, mức `%`, `Muted`) sau khi nhận xác nhận từ Audio Engine qua Service Worker.
 
@@ -77,7 +76,7 @@ flowchart TB
 | `tabCapture` | Thu audio stream của tab được người dùng chủ động bật TabSound. |
 | `activeTab` | Giới hạn quyền truy cập chỉ cho tab người dùng vừa bấm icon extension. |
 | `offscreen` | Tạo Offscreen Document để chạy `getUserMedia` và Web Audio API trong MV3. |
-| `storage` | Lưu trạng thái phiên (`tabAudioStates`, `controllerWindowId`) trong `chrome.storage.session`. |
+| `storage` | Lưu trạng thái phiên (`tabAudioStates`) trong `chrome.storage.session`. |
 
 **Cam kết quyền riêng tư:**
 - Không yêu cầu `host_permissions` cho mọi website, không đọc lịch sử duyệt web, không xin quyền microphone.
@@ -116,7 +115,7 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 1. **Kích hoạt cho tab đầu tiên (Tab A):**
    - Mở tab đang phát âm thanh (ví dụ YouTube).
    - Bấm icon **TabSound** trên thanh công cụ trình duyệt.
-   - Cửa sổ controller (`380x420`) sẽ mở ra ở trạng thái `Starting`, sau đó chuyển sang `Active` với mức mặc định `100%`.
+   - Popup nhỏ (`376px`) xổ xuống ngay từ icon extension, chuyển từ `Starting` sang `Active` với mức mặc định `100%`.
 2. **Chỉnh âm lượng:**
    - **Kéo thanh slider** từ `0%` đến `200%` hoặc dùng phím mũi tên (`Left`/`Right`/`Up`/`Down`), `Home`/`End`, `PageUp`/`PageDown` khi focus vào thanh trượt.
    - Hoặc bấm trực tiếp các **Preset**: `0%`, `25%`, `50%`, `75%`, `100%`, `150%`.
@@ -127,7 +126,8 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
    - Bấm **Reset 100%** để đưa tab về `100%` mà không ngắt capture.
 4. **Điều khiển thêm tab thứ hai (Tab B):**
    - Chuyển sang Tab B (ví dụ Spotify Web hoặc Google Meet) và bấm icon **TabSound**.
-   - TabSound giữ nguyên âm lượng của Tab A, tạo pipeline độc lập cho Tab B và tự động chuyển cửa sổ controller sang hiển thị Tab B.
+   - TabSound giữ nguyên âm lượng của Tab A, tạo pipeline độc lập cho Tab B và hiển thị điều khiển cho Tab B ngay trong popup.
+   - Khi bấm ra ngoài để đóng popup, âm lượng đã đặt cho mọi tab vẫn tiếp tục hoạt động bình thường.
 5. **Dừng điều khiển (`Stop control`):**
    - Bấm **Stop control** để dừng capture, đóng stream/AudioNode và trả âm thanh tab về chế độ phát mặc định của trình duyệt.
    - Hoặc chỉ cần **đóng tab**: TabSound tự dọn dẹp pipeline và dữ liệu session của tab đó.
@@ -141,7 +141,7 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 | `Starting` | Đang khởi tạo `getUserMedia` và kết nối Web Audio graph | Chờ hoàn tất khởi tạo |
 | `Active` | Pipeline đang chạy và phát âm thanh bình thường | Slider, Presets, Mute, Reset 100%, Stop control |
 | `Muted` | Pipeline vẫn giữ kết nối với gain = `0` | Unmute (khôi phục mức cũ), Slider, Presets, Reset, Stop |
-| `Stopped` (`NOT_ENABLED`) | Đã dừng điều khiển thủ công | Bấm icon TabSound trên toolbar để bật lại, hoặc `Close` |
+| `Stopped` (`NOT_ENABLED`) | Đã dừng điều khiển thủ công | `Bật lại` hoặc `Close` |
 | `Unsupported` | Trang nội bộ trình duyệt (`chrome://`, `edge://`, Web Store) hoặc tab ẩn danh | `Close` |
 | `Error` | Lỗi capture, lỗi offscreen document hoặc `AudioContext` bị suspended | `Kích hoạt lại audio` / `Retry` (nếu có thể phục hồi) hoặc `Close` |
 
@@ -190,10 +190,9 @@ volume-mixer-extension/
 │  └─ icons/                      # Icon extension (16, 32, 48, 128 px)
 ├─ src/
 │  ├─ background/
-│  │  ├─ service-worker.ts        # Entrypoint lắng nghe action.onClicked & runtime messages
-│  │  ├─ capture-manager.ts       # Điều phối tabCapture, validation và command routing
+│  │  ├─ service-worker.ts        # Entrypoint lắng nghe runtime messages & lifecycle
+│  │  ├─ capture-manager.ts       # Điều phối pipeline capture, storage và command routing
 │  │  ├─ offscreen-manager.ts     # Quản lý vòng đời singleton Offscreen Document
-│  │  ├─ controller-window-manager.ts # Mở & tái sử dụng cửa sổ controller
 │  │  ├─ session-store.ts         # Wrapper an toàn cho chrome.storage.session
 │  │  └─ tab-lifecycle.ts         # Xử lý tabs.onRemoved, onUpdated, đối soát startup
 │  ├─ offscreen/

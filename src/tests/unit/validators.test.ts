@@ -81,8 +81,27 @@ describe("validators and error catalog", () => {
     expect(
       validateServiceWorkerMessage({
         target: "service-worker",
-        type: "SET_MUTE",
+        type: "GET_TAB_STATE",
         requestId: "r-3",
+        tab: { tabId: 5 },
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "START_POPUP_CAPTURE",
+        requestId: "r-4",
+        tab: { tabId: 5 },
+        streamId: "stream-abc",
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "SET_MUTE",
+        requestId: "r-5",
         tabId: 5,
         muted: true,
       }),

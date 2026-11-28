@@ -148,11 +148,23 @@ export function App({ transport }: AppProps) {
       {state.status === "NOT_ENABLED" && (
         <section className="centered-panel">
           <p className="panel-text">
-            Đã tắt điều khiển âm thanh cho tab này. Bấm icon TabSound trên thanh công cụ để bật lại.
+            Đã tắt điều khiển âm thanh cho tab này. Bạn có thể bật lại ngay hoặc đóng popup.
           </p>
-          <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
-            Close
-          </button>
+          <div className="error-actions">
+            <button
+              type="button"
+              className="action-btn action-btn--primary"
+              disabled={isBusy}
+              onClick={() => {
+                void retryCapture();
+              }}
+            >
+              Bật lại
+            </button>
+            <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
+              Close
+            </button>
+          </div>
         </section>
       )}
     </main>

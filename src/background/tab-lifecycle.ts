@@ -3,14 +3,12 @@ import { createRequestId } from "../shared/messages.ts";
 import type { TabAudioState } from "../shared/types.ts";
 import { isSupportedTabUrl } from "../shared/validators.ts";
 import type { CaptureManager } from "./capture-manager.ts";
-import type { ControllerWindowManager } from "./controller-window-manager.ts";
 import type { OffscreenManager } from "./offscreen-manager.ts";
 import type { SessionStore } from "./session-store.ts";
 
 export interface LifecycleDependencies {
   sessionStore: SessionStore;
   offscreen: OffscreenManager;
-  controllerWindow: ControllerWindowManager;
   captureManager: CaptureManager;
 }
 
@@ -41,7 +39,6 @@ export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Pr
         errorMessage: undefined,
       };
     } else if (state.status === "ACTIVE" || state.status === "MUTED" || state.status === "STARTING") {
-      // Stale session after browser restart or extension reload: prune dead runtime state (E-09).
       continue;
     } else {
       nextStates[key] = state;
@@ -52,7 +49,7 @@ export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Pr
 }
 
 export function registerTabLifecycleListeners(deps: LifecycleDependencies): void {
-  const { sessionStore, offscreen, controllerWindow, captureManager } = deps;
+  const { sessionStore, offscreen, captureManager } = deps;
 
   chrome.tabs.onRemoved.addListener((tabId) => {
     void captureManager.handleTabRemoved(tabId);
@@ -73,7 +70,6 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
         return;
       }
 
-      // If tab navigated to an unsupported URL while managed, stop capture and notify UI.
       if (changeInfo.url !== undefined) {
         const urlCheck = isSupportedTabUrl(changeInfo.url, tab.incognito);
         if (!urlCheck.supported) {
@@ -96,8 +92,8 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
             errorCode: info.code,
             errorMessage: info.message,
           };
-          await sessionStore.upsertTabState(unsupported);
-          await controllerWindow.pushStateUpdate(unsupported);
+          await sessionStore.deleteTabState(tabId);
+          await captureManager.pushStateUpdate(unsupported);
           await offscreen.closeIfIdle();
           return;
         }
@@ -111,16 +107,7 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
         updatedAt: Date.now(),
       };
       await sessionStore.upsertTabState(updated);
-      await controllerWindow.pushStateUpdate(updated);
-    })();
-  });
-
-  chrome.windows.onRemoved.addListener((windowId) => {
-    void (async () => {
-      const storedId = await sessionStore.getControllerWindowId();
-      if (storedId === windowId) {
-        await sessionStore.setControllerWindowId(null);
-      }
+      await captureManager.pushStateUpdate(updated);
     })();
   });
 
@@ -149,7 +136,7 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
         errorMessage: err.message,
       };
       await sessionStore.upsertTabState(updated);
-      await controllerWindow.pushStateUpdate(updated);
+      await captureManager.pushStateUpdate(updated);
       await offscreen.closeIfIdle();
     })();
   });
