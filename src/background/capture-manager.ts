@@ -14,13 +14,20 @@ import type {
   TabAudioState,
   TabMetadata,
 } from "../shared/types.ts";
-import { canTransitionStatus } from "../shared/volume.ts";
+import {
+  applyMuteTransition,
+  applyResetTransition,
+  applyVolumeTransition,
+  canTransitionStatus,
+} from "../shared/volume.ts";
+import type { DomAudioManager } from "./dom-audio-manager.ts";
 import type { OffscreenManager } from "./offscreen-manager.ts";
 import type { SessionStore } from "./session-store.ts";
 
 export class CaptureManager {
   private readonly sessionStore: SessionStore;
   private readonly offscreen: OffscreenManager;
+  private readonly domAudio: DomAudioManager;
   private readonly notifyPopup: (message: ControllerIncomingMessage) => Promise<void>;
   private readonly startingTabs = new Set<number>();
   private readonly cancelledDuringStart = new Set<number>();
@@ -28,10 +35,12 @@ export class CaptureManager {
   constructor(params: {
     sessionStore: SessionStore;
     offscreen: OffscreenManager;
+    domAudio: DomAudioManager;
     notifyPopup?: (message: ControllerIncomingMessage) => Promise<void>;
   }) {
     this.sessionStore = params.sessionStore;
     this.offscreen = params.offscreen;
+    this.domAudio = params.domAudio;
     this.notifyPopup =
       params.notifyPopup ??
       (async (message) => {
@@ -82,6 +91,8 @@ export class CaptureManager {
       isMuted: pipeline.isMuted,
       lastNonZeroVolume: pipeline.lastNonZeroVolume,
       status: targetStatus,
+      controlMode: "tabCapture",
+      boostLimited: false,
       hasAudioTrack: pipeline.hasAudioTrack,
       startedAt: existing?.startedAt ?? now,
       updatedAt: now,
@@ -110,6 +121,8 @@ export class CaptureManager {
       if (live) {
         nextStates[key] = this.mergePipelineIntoState(state, state.tabId, live);
         liveByTab.delete(state.tabId);
+      } else if (state.controlMode === "dom" && (state.status === "ACTIVE" || state.status === "MUTED")) {
+        nextStates[key] = state;
       } else if (state.status === "ERROR") {
         nextStates[key] = state;
       }
@@ -133,6 +146,14 @@ export class CaptureManager {
       return synced;
     }
 
+    if (
+      existing &&
+      existing.controlMode === "dom" &&
+      (existing.status === "ACTIVE" || existing.status === "MUTED")
+    ) {
+      return existing;
+    }
+
     if (existing && (existing.status === "ACTIVE" || existing.status === "MUTED")) {
       await this.sessionStore.deleteTabState(tab.tabId);
     }
@@ -147,7 +168,6 @@ export class CaptureManager {
   ): Promise<CommandResult<TabAudioState>> {
     const tabId = tab.tabId;
 
-    // Reuse existing live pipeline if already active.
     const existingLive = await this.getLiveTabState(tab);
     if (existingLive) {
       return okResult(requestId, existingLive);
@@ -164,7 +184,10 @@ export class CaptureManager {
     this.cancelledDuringStart.delete(tabId);
 
     try {
-      const startingState = this.buildState(tab, { status: "STARTING" });
+      const startingState = this.buildState(tab, {
+        status: "STARTING",
+        controlMode: "tabCapture",
+      });
       await this.sessionStore.upsertTabState(startingState);
 
       try {
@@ -226,6 +249,23 @@ export class CaptureManager {
     }
   }
 
+  async reapplyDomStateIfManaged(tabId: number): Promise<void> {
+    const existing = await this.sessionStore.getTabState(tabId);
+    if (
+      !existing ||
+      existing.controlMode !== "dom" ||
+      (existing.status !== "ACTIVE" && existing.status !== "MUTED")
+    ) {
+      return;
+    }
+
+    try {
+      await this.domAudio.applyVolume(tabId, existing.volume, existing.isMuted);
+    } catch {
+      // Tab may still be loading elements; ignore transient errors.
+    }
+  }
+
   async handleTabRemoved(tabId: number): Promise<void> {
     if (this.startingTabs.has(tabId)) {
       this.cancelledDuringStart.add(tabId);
@@ -262,26 +302,32 @@ export class CaptureManager {
 
       case "SET_VOLUME":
       case "SET_MUTE":
-      case "RESET_VOLUME":
+      case "RESET_VOLUME": {
+        return this.handleVolumeOrMuteCommand(message);
+      }
+
       case "RESUME_AUDIO_CONTEXT": {
         return this.forwardPipelineCommand(message);
       }
 
       case "STOP_CAPTURE": {
-        const result = (await this.offscreen.hasOffscreenDocument())
-          ? await this.offscreen.sendCommand<{ stopped: boolean }>({
+        const existing = await this.sessionStore.getTabState(message.tabId);
+        const hasLiveOffscreen = await this.offscreen.getPipelineStatus(message.tabId);
+
+        if (hasLiveOffscreen) {
+          const result = await this.offscreen.sendCommand<{ stopped: boolean }>({
             target: "offscreen",
             type: "STOP_CAPTURE",
             requestId: message.requestId,
             tabId: message.tabId,
-          })
-          : okResult(message.requestId, { stopped: true });
-
-        if (!result.ok) {
-          return result;
+          });
+          if (!result.ok) {
+            return result;
+          }
+        } else {
+          await this.domAudio.stop(message.tabId);
         }
 
-        const existing = await this.sessionStore.getTabState(message.tabId);
         const stoppedState: TabAudioState = {
           tabId: message.tabId,
           title: existing?.title,
@@ -304,7 +350,11 @@ export class CaptureManager {
 
       case "PIPELINE_ENDED": {
         const existing = await this.sessionStore.getTabState(message.tabId);
-        if (existing && (existing.status === "ACTIVE" || existing.status === "MUTED")) {
+        if (
+          existing &&
+          existing.controlMode !== "dom" &&
+          (existing.status === "ACTIVE" || existing.status === "MUTED")
+        ) {
           const info = getErrorInfo("STREAM_ENDED");
           const errorState: TabAudioState = {
             ...existing,
@@ -351,6 +401,83 @@ export class CaptureManager {
     }
   }
 
+  private async handleVolumeOrMuteCommand(
+    message: Extract<
+      ServiceWorkerIncomingMessage,
+      { type: "SET_VOLUME" | "SET_MUTE" | "RESET_VOLUME" }
+    >,
+  ): Promise<CommandResult> {
+    const liveOffscreen = await this.offscreen.getPipelineStatus(message.tabId);
+    if (liveOffscreen) {
+      return this.forwardPipelineCommand(message);
+    }
+
+    const existing = await this.sessionStore.getTabState(message.tabId);
+    const currentVolumeFields = {
+      volume: existing?.volume ?? DEFAULT_VOLUME,
+      isMuted: existing?.isMuted ?? false,
+      lastNonZeroVolume: existing?.lastNonZeroVolume ?? DEFAULT_VOLUME,
+    };
+
+    const nextFields =
+      message.type === "SET_VOLUME"
+        ? applyVolumeTransition(currentVolumeFields, message.volume)
+        : message.type === "SET_MUTE"
+          ? applyMuteTransition(currentVolumeFields, message.muted)
+          : applyResetTransition();
+
+    try {
+      const summary = await this.domAudio.applyVolume(
+        message.tabId,
+        nextFields.volume,
+        nextFields.isMuted,
+      );
+
+      const effectiveVolume =
+        summary.boostLimited && nextFields.volume > 100
+          ? summary.appliedVolume
+          : nextFields.volume;
+
+      const updatedState: TabAudioState = {
+        tabId: message.tabId,
+        title: message.tab?.title ?? existing?.title,
+        url: message.tab?.url ?? existing?.url,
+        faviconUrl: message.tab?.faviconUrl ?? existing?.faviconUrl,
+        volume: effectiveVolume,
+        isMuted: nextFields.isMuted,
+        lastNonZeroVolume:
+          effectiveVolume > 0 ? effectiveVolume : nextFields.lastNonZeroVolume,
+        status: nextFields.isMuted || effectiveVolume === 0 ? "MUTED" : "ACTIVE",
+        controlMode: "dom",
+        boostLimited: summary.boostLimited,
+        hasAudioTrack: summary.mediaCount > 0,
+        startedAt: existing?.startedAt ?? Date.now(),
+        updatedAt: Date.now(),
+        errorCode: undefined,
+        errorMessage: undefined,
+      };
+
+      await this.sessionStore.upsertTabState(updatedState);
+      await this.pushStateUpdate(updatedState);
+      return okResult(message.requestId, updatedState);
+    } catch (error) {
+      const info = toErrorInfo(error, "DOM_MEDIA_NOT_FOUND");
+      const errorState = this.buildState(
+        message.tab ?? { tabId: message.tabId, title: existing?.title, url: existing?.url },
+        {
+          status: "ERROR",
+          controlMode: "dom",
+          startedAt: existing?.startedAt ?? Date.now(),
+          errorCode: info.code,
+          errorMessage: info.message,
+        },
+      );
+      await this.sessionStore.upsertTabState(errorState);
+      await this.pushStateUpdate(errorState);
+      return failResult(message.requestId, info.code, info.message);
+    }
+  }
+
   private async forwardPipelineCommand(
     message: Extract<
       ServiceWorkerIncomingMessage,
@@ -366,33 +493,33 @@ export class CaptureManager {
     const offscreenCommand =
       message.type === "SET_VOLUME"
         ? {
-          target: "offscreen" as const,
-          type: "SET_VOLUME" as const,
-          requestId: message.requestId,
-          tabId: message.tabId,
-          volume: message.volume,
-        }
-        : message.type === "SET_MUTE"
-          ? {
             target: "offscreen" as const,
-            type: "SET_MUTE" as const,
+            type: "SET_VOLUME" as const,
             requestId: message.requestId,
             tabId: message.tabId,
-            muted: message.muted,
+            volume: message.volume,
           }
+        : message.type === "SET_MUTE"
+          ? {
+              target: "offscreen" as const,
+              type: "SET_MUTE" as const,
+              requestId: message.requestId,
+              tabId: message.tabId,
+              muted: message.muted,
+            }
           : message.type === "RESET_VOLUME"
             ? {
-              target: "offscreen" as const,
-              type: "RESET_VOLUME" as const,
-              requestId: message.requestId,
-              tabId: message.tabId,
-            }
+                target: "offscreen" as const,
+                type: "RESET_VOLUME" as const,
+                requestId: message.requestId,
+                tabId: message.tabId,
+              }
             : {
-              target: "offscreen" as const,
-              type: "RESUME_AUDIO_CONTEXT" as const,
-              requestId: message.requestId,
-              tabId: message.tabId,
-            };
+                target: "offscreen" as const,
+                type: "RESUME_AUDIO_CONTEXT" as const,
+                requestId: message.requestId,
+                tabId: message.tabId,
+              };
 
     const result = await this.offscreen.sendCommand<PipelineStatusInfo>(offscreenCommand);
     if (!result.ok) {

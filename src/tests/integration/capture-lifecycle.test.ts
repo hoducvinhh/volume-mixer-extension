@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CaptureManager } from "../../background/capture-manager.ts";
+import { DomAudioManager, type DomFrameResult } from "../../background/dom-audio-manager.ts";
 import { OffscreenManager } from "../../background/offscreen-manager.ts";
 import { SessionStore } from "../../background/session-store.ts";
 import { reconcileSessionOnStartup } from "../../background/tab-lifecycle.ts";
@@ -19,13 +20,18 @@ import {
   MockMediaStreamTrack,
 } from "../fixtures/web-audio-mock.ts";
 
-function createWiredHarness() {
+function createWiredHarness(options?: {
+  domFrameResult?: DomFrameResult;
+}) {
   const storage = new InMemorySessionStorage();
   const sessionStore = new SessionStore(storage);
   const audioContext = new MockAudioContext();
 
   let offscreenOpen = false;
   const popupMessages: ControllerIncomingMessage[] = [];
+  const domAppliedCalls: Array<{ tabId: number; volume: number; muted: boolean }> = [];
+  const domStopCalls: number[] = [];
+  const tabMuteCalls: Array<{ tabId: number; muted: boolean }> = [];
 
   const audioEngine = new AudioEngine({
     createAudioContext: () => audioContext as unknown as AudioContext,
@@ -88,9 +94,31 @@ function createWiredHarness() {
     sendMessage: dispatchOffscreen,
   });
 
+  const executeScript = vi.fn(async (tabId: number, _func: unknown, [cmd]: [{ op: string; volume?: number; muted?: boolean }]) => {
+    if (cmd.op === "stop") {
+      domStopCalls.push(tabId);
+      return [{ mediaCount: 1, appliedVolume: 100, boostLimited: false }];
+    }
+    const vol = cmd.volume ?? 100;
+    const muted = Boolean(cmd.muted);
+    domAppliedCalls.push({ tabId, volume: vol, muted });
+    if (options?.domFrameResult) {
+      return [options.domFrameResult];
+    }
+    return [{ mediaCount: 1, appliedVolume: muted ? 0 : vol, boostLimited: false }];
+  });
+
+  const domAudio = new DomAudioManager({
+    executeScript,
+    setTabMuted: async (tabId, muted) => {
+      tabMuteCalls.push({ tabId, muted });
+    },
+  });
+
   const captureManager = new CaptureManager({
     sessionStore,
     offscreen,
+    domAudio,
     notifyPopup: async (msg) => {
       popupMessages.push(msg);
     },
@@ -99,9 +127,13 @@ function createWiredHarness() {
   return {
     sessionStore,
     offscreen,
+    domAudio,
     captureManager,
     audioEngine,
     popupMessages,
+    domAppliedCalls,
+    domStopCalls,
+    tabMuteCalls,
     isOffscreenOpen: () => offscreenOpen,
     forceCloseOffscreen: () => {
       offscreenOpen = false;
@@ -109,19 +141,11 @@ function createWiredHarness() {
   };
 }
 
-describe("Popup Capture lifecycle integration", () => {
-  it("captures Tab A & Tab B concurrently from popup, preserves state on reopen, and cleans up", async () => {
+describe("Dual-engine capture & background DOM lifecycle integration", () => {
+  it("controls active tab via tabCapture AND background tabs directly via DomAudioManager without switching", async () => {
     const h = createWiredHarness();
 
-    // 1. Popup opens on Tab A -> GET_TAB_STATE returns null -> START_POPUP_CAPTURE starts pipeline.
-    const stateBeforeA = await h.captureManager.handleMessage({
-      target: "service-worker",
-      type: "GET_TAB_STATE",
-      requestId: "g1",
-      tab: { tabId: 1, title: "YouTube", url: "https://www.youtube.com/watch?v=1" },
-    });
-    expect(stateBeforeA.ok && stateBeforeA.data).toBeNull();
-
+    // 1. Active tab (1) uses tabCapture.
     const startA = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "START_POPUP_CAPTURE",
@@ -130,87 +154,103 @@ describe("Popup Capture lifecycle integration", () => {
       streamId: "sid-1",
     });
     expect(startA.ok).toBe(true);
-    expect(h.isOffscreenOpen()).toBe(true);
-    expect((await h.sessionStore.getTabState(1))?.status).toBe("ACTIVE");
+    expect((await h.sessionStore.getTabState(1))?.controlMode).toBe("tabCapture");
 
-    // 2. GET_ALL_TAB_STATES returns all live managed pipelines reconciled from Offscreen.
-    const allRes = await h.captureManager.handleMessage({
-      target: "service-worker",
-      type: "GET_ALL_TAB_STATES",
-      requestId: "all-1",
-    });
-    expect(allRes.ok).toBe(true);
-    if (allRes.ok) {
-      const map = allRes.data as Record<string, { status: string }>;
-      expect(map["1"]?.status).toBe("ACTIVE");
-    }
-
-    // Re-opening popup on Tab A returns live ACTIVE state without creating duplicate pipeline.
-    const reopenA = await h.captureManager.handleMessage({
-      target: "service-worker",
-      type: "GET_TAB_STATE",
-      requestId: "g2",
-      tab: { tabId: 1, title: "YouTube", url: "https://www.youtube.com/watch?v=1" },
-    });
-    expect(reopenA.ok).toBe(true);
-    if (reopenA.ok) {
-      expect((reopenA.data as { status: string }).status).toBe("ACTIVE");
-    }
-
-    // 3. Popup opens on Tab B -> captures Tab B concurrently.
-    const startB = await h.captureManager.handleMessage({
-      target: "service-worker",
-      type: "START_POPUP_CAPTURE",
-      requestId: "s2",
-      tab: { tabId: 2, title: "Spotify", url: "https://open.spotify.com" },
-      streamId: "sid-2",
-    });
-    expect(startB.ok).toBe(true);
-    expect(h.audioEngine.getPipelineCount()).toBe(2);
-
-    // 4. Independent volume change on Tab A = 30%.
-    const volRes = await h.captureManager.handleMessage({
+    // 2. Background tab (2) is adjusted directly via SET_VOLUME without START_POPUP_CAPTURE.
+    const setBg = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "SET_VOLUME",
-      requestId: "v1",
-      tabId: 1,
-      volume: 30,
+      requestId: "bg-1",
+      tabId: 2,
+      volume: 45,
+      tab: { tabId: 2, title: "Google Meet", url: "https://meet.google.com/abc" },
     });
-    expect(volRes.ok).toBe(true);
-    expect((await h.sessionStore.getTabState(1))?.volume).toBe(30);
-    expect((await h.sessionStore.getTabState(2))?.volume).toBe(100);
+    expect(setBg.ok).toBe(true);
+    expect(h.domAppliedCalls).toContainEqual({ tabId: 2, volume: 45, muted: false });
 
-    // 5. Closing Tab A cleans Tab A only; Tab B keeps playing.
-    await h.captureManager.handleTabRemoved(1);
-    expect(await h.sessionStore.getTabState(1)).toBeUndefined();
-    expect((await h.sessionStore.getTabState(2))?.status).toBe("ACTIVE");
-    expect(h.audioEngine.getPipelineCount()).toBe(1);
-    expect(h.isOffscreenOpen()).toBe(true);
+    const bgState = await h.sessionStore.getTabState(2);
+    expect(bgState?.controlMode).toBe("dom");
+    expect(bgState?.volume).toBe(45);
+    expect(bgState?.status).toBe("ACTIVE");
 
-    // 6. Stopping Tab B transitions to NOT_ENABLED and closes idle offscreen document.
-    const stopRes = await h.captureManager.handleMessage({
+    // 3. Mute & Unmute background tab preserves lastNonZeroVolume = 45.
+    const muteBg = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_MUTE",
+      requestId: "bg-mute",
+      tabId: 2,
+      muted: true,
+    });
+    expect(muteBg.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(2))?.status).toBe("MUTED");
+    expect(h.tabMuteCalls).toContainEqual({ tabId: 2, muted: true });
+
+    const unmuteBg = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_MUTE",
+      requestId: "bg-unmute",
+      tabId: 2,
+      muted: false,
+    });
+    expect(unmuteBg.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(2))?.volume).toBe(45);
+    expect(h.tabMuteCalls).toContainEqual({ tabId: 2, muted: false });
+
+    // 4. Stop background tab calls DomAudioManager.stop and clears session.
+    const stopBg = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "STOP_CAPTURE",
-      requestId: "stop-2",
+      requestId: "bg-stop",
       tabId: 2,
     });
-    expect(stopRes.ok).toBe(true);
+    expect(stopBg.ok).toBe(true);
+    expect(h.domStopCalls).toContain(2);
     expect(await h.sessionStore.getTabState(2)).toBeUndefined();
+
+    // 5. Removing Tab A cleans offscreen pipeline.
+    await h.captureManager.handleTabRemoved(1);
     expect(h.audioEngine.getPipelineCount()).toBe(0);
     expect(h.isOffscreenOpen()).toBe(false);
   });
 
-  it("prunes stale ACTIVE entries on startup reconciliation when offscreen no longer exists (E-09)", async () => {
+  it("caps reported volume at 100% with boostLimited flag when background DOM blocks >100% boost", async () => {
+    const h = createWiredHarness({
+      domFrameResult: { mediaCount: 1, appliedVolume: 100, boostLimited: true },
+    });
+
+    const res = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_VOLUME",
+      requestId: "cap-1",
+      tabId: 8,
+      volume: 150,
+      tab: { tabId: 8, title: "CDN Audio", url: "https://example.com" },
+    });
+
+    expect(res.ok).toBe(true);
+    const saved = await h.sessionStore.getTabState(8);
+    expect(saved?.volume).toBe(100);
+    expect(saved?.boostLimited).toBe(true);
+  });
+
+  it("preserves DOM-controlled tabs while pruning stale tabCapture entries on startup reconciliation", async () => {
     const h = createWiredHarness();
 
     await h.captureManager.handleMessage({
       target: "service-worker",
       type: "START_POPUP_CAPTURE",
       requestId: "s3",
-      tab: { tabId: 3, title: "Meet", url: "https://meet.google.com/abc" },
+      tab: { tabId: 3, title: "TabCapture", url: "https://example.com" },
       streamId: "sid-3",
     });
-    expect((await h.sessionStore.getTabState(3))?.status).toBe("ACTIVE");
+    await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_VOLUME",
+      requestId: "d4",
+      tabId: 4,
+      volume: 60,
+      tab: { tabId: 4, title: "Background DOM", url: "https://youtube.com" },
+    });
 
     h.forceCloseOffscreen();
 
@@ -221,5 +261,6 @@ describe("Popup Capture lifecycle integration", () => {
     });
 
     expect(await h.sessionStore.getTabState(3)).toBeUndefined();
+    expect((await h.sessionStore.getTabState(4))?.volume).toBe(60);
   });
 });

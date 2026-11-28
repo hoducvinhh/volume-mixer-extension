@@ -33,11 +33,17 @@ export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Pr
         isMuted: live.isMuted,
         lastNonZeroVolume: live.lastNonZeroVolume,
         status: live.status,
+        controlMode: "tabCapture",
         hasAudioTrack: live.hasAudioTrack,
         updatedAt: Date.now(),
         errorCode: undefined,
         errorMessage: undefined,
       };
+    } else if (
+      state.controlMode === "dom" &&
+      (state.status === "ACTIVE" || state.status === "MUTED")
+    ) {
+      nextStates[key] = state;
     } else if (state.status === "ACTIVE" || state.status === "MUTED" || state.status === "STARTING") {
       continue;
     } else {
@@ -59,7 +65,8 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
     if (
       changeInfo.title === undefined &&
       changeInfo.favIconUrl === undefined &&
-      changeInfo.url === undefined
+      changeInfo.url === undefined &&
+      changeInfo.status !== "complete"
     ) {
       return;
     }
@@ -108,6 +115,10 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
       };
       await sessionStore.upsertTabState(updated);
       await captureManager.pushStateUpdate(updated);
+
+      if (changeInfo.status === "complete" && existing.controlMode === "dom") {
+        await captureManager.reapplyDomStateIfManaged(tabId);
+      }
     })();
   });
 
@@ -118,7 +129,11 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
 
     void (async () => {
       const existing = await sessionStore.getTabState(info.tabId);
-      if (!existing || (existing.status !== "ACTIVE" && existing.status !== "MUTED")) {
+      if (
+        !existing ||
+        existing.controlMode === "dom" ||
+        (existing.status !== "ACTIVE" && existing.status !== "MUTED")
+      ) {
         return;
       }
 

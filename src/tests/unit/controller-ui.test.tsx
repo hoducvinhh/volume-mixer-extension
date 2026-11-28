@@ -27,16 +27,14 @@ function createTabState(overrides: Partial<TabAudioState> = {}): TabAudioState {
 function createMixerMockTransport(options: {
   tabs: BrowserTabQueryItem[];
   initialStates?: Record<string, TabAudioState>;
-  getMediaStreamIdImpl?: (tabId: number) => Promise<string>;
+  failSetVolumeWith?: { code: "DOM_MEDIA_NOT_FOUND"; message: string };
 }) {
   let listener: ((msg: unknown) => void) | null = null;
   const states: Record<string, TabAudioState> = { ...(options.initialStates ?? {}) };
 
   const closeWindow = vi.fn();
   const focusTab = vi.fn(async () => undefined);
-  const getMediaStreamId = vi.fn(
-    options.getMediaStreamIdImpl ?? (async (tabId: number) => `sid-${tabId}`),
-  );
+  const getMediaStreamId = vi.fn(async (tabId: number) => `sid-${tabId}`);
 
   const sendMessage = vi.fn(async (msg: ServiceWorkerIncomingMessage) => {
     switch (msg.type) {
@@ -50,46 +48,64 @@ function createMixerMockTransport(options: {
           title: msg.tab.title,
           url: msg.tab.url,
           volume: 100,
+          controlMode: "tabCapture",
           status: "ACTIVE",
         });
         states[String(msg.tab.tabId)] = created;
         return okResult(msg.requestId, created);
       }
       case "SET_VOLUME": {
+        if (options.failSetVolumeWith) {
+          return failResult(
+            msg.requestId,
+            options.failSetVolumeWith.code,
+            options.failSetVolumeWith.message,
+          );
+        }
         const cur = states[String(msg.tabId)];
-        if (!cur) return failResult(msg.requestId, "PIPELINE_NOT_FOUND", "Missing");
-        const next: TabAudioState = {
-          ...cur,
+        const next: TabAudioState = createTabState({
+          ...(cur ?? {}),
+          tabId: msg.tabId,
+          title: msg.tab?.title ?? cur?.title ?? `Tab #${msg.tabId}`,
+          url: msg.tab?.url ?? cur?.url,
           volume: msg.volume,
           isMuted: msg.volume === 0,
-          lastNonZeroVolume: msg.volume > 0 ? msg.volume : cur.lastNonZeroVolume,
+          lastNonZeroVolume:
+            msg.volume > 0 ? msg.volume : (cur?.lastNonZeroVolume ?? 100),
           status: msg.volume === 0 ? "MUTED" : "ACTIVE",
-        };
+          controlMode: cur?.controlMode ?? "dom",
+        });
         states[String(msg.tabId)] = next;
         return okResult(msg.requestId, next);
       }
       case "SET_MUTE": {
         const cur = states[String(msg.tabId)];
-        if (!cur) return failResult(msg.requestId, "PIPELINE_NOT_FOUND", "Missing");
-        const next: TabAudioState = {
-          ...cur,
-          volume: msg.muted ? 0 : cur.lastNonZeroVolume,
+        const lastNonZero = cur?.lastNonZeroVolume ?? 100;
+        const next: TabAudioState = createTabState({
+          ...(cur ?? {}),
+          tabId: msg.tabId,
+          title: msg.tab?.title ?? cur?.title ?? `Tab #${msg.tabId}`,
+          volume: msg.muted ? 0 : lastNonZero,
           isMuted: msg.muted,
+          lastNonZeroVolume:
+            cur && cur.volume > 0 ? cur.volume : lastNonZero,
           status: msg.muted ? "MUTED" : "ACTIVE",
-        };
+          controlMode: cur?.controlMode ?? "dom",
+        });
         states[String(msg.tabId)] = next;
         return okResult(msg.requestId, next);
       }
       case "RESET_VOLUME": {
         const cur = states[String(msg.tabId)];
-        if (!cur) return failResult(msg.requestId, "PIPELINE_NOT_FOUND", "Missing");
-        const next: TabAudioState = {
-          ...cur,
+        const next: TabAudioState = createTabState({
+          ...(cur ?? {}),
+          tabId: msg.tabId,
+          title: msg.tab?.title ?? cur?.title ?? `Tab #${msg.tabId}`,
           volume: 100,
           isMuted: false,
           lastNonZeroVolume: 100,
           status: "ACTIVE",
-        };
+        });
         states[String(msg.tabId)] = next;
         return okResult(msg.requestId, next);
       }
@@ -134,7 +150,7 @@ describe("Multi-Tab Mixer Popup UI", () => {
     cleanup();
   });
 
-  it("lists all audio-capable tabs, filters out chrome:// and incognito, and auto-captures audible active tab", async () => {
+  it("lists all audio-capable tabs and controls an unmanaged background tab directly without switching tabs", async () => {
     const mock = createMixerMockTransport({
       tabs: [
         {
@@ -149,17 +165,17 @@ describe("Multi-Tab Mixer Popup UI", () => {
         {
           id: 2,
           index: 1,
-          title: "YouTube Live",
-          url: "https://www.youtube.com/watch?v=1",
-          audible: true,
+          title: "Google Docs",
+          url: "https://docs.google.com/document/d/1",
+          audible: false,
           active: true,
           currentWindow: true,
         },
         {
           id: 3,
           index: 2,
-          title: "Spotify Web",
-          url: "https://open.spotify.com",
+          title: "Background Meet",
+          url: "https://meet.google.com/abc",
           audible: true,
           active: false,
           currentWindow: true,
@@ -167,53 +183,31 @@ describe("Multi-Tab Mixer Popup UI", () => {
         {
           id: 4,
           index: 3,
-          title: "Google Docs",
-          url: "https://docs.google.com/document/d/1",
-          audible: false,
-          active: false,
-          currentWindow: true,
-        },
-        {
-          id: 5,
-          index: 4,
           title: "Incognito Tab",
           url: "https://example.com",
           audible: true,
           incognito: true,
         },
       ],
-      initialStates: {
-        "3": createTabState({
-          tabId: 3,
-          title: "Spotify Web",
-          url: "https://open.spotify.com",
-          volume: 65,
-          lastNonZeroVolume: 65,
-        }),
-      },
     });
 
     render(<App transport={mock.transport} />);
 
-    // Controllable tabs: YouTube Live (2), Spotify Web (3), Google Docs (4). Settings & Incognito excluded.
-    expect(await screen.findByText("YouTube Live")).toBeInTheDocument();
-    expect(screen.getByText("Spotify Web")).toBeInTheDocument();
+    // Settings & Incognito excluded; active silent Docs & background audible Meet both displayed.
+    expect(await screen.findByText("Background Meet")).toBeInTheDocument();
     expect(screen.getByText("Google Docs")).toBeInTheDocument();
     expect(screen.queryByText("Settings")).toBeNull();
     expect(screen.queryByText("Incognito Tab")).toBeNull();
 
-    // Active audible tab (2) auto-captured cleanly; already-managed tab (3) keeps 65% without re-capturing.
-    await waitFor(() => {
-      expect(screen.getByTestId("volume-readout-2")).toHaveTextContent("100%");
-    });
-    expect(screen.getByTestId("volume-readout-3")).toHaveTextContent("65%");
-    expect(mock.getMediaStreamId).toHaveBeenCalledTimes(1);
-    expect(mock.getMediaStreamId).toHaveBeenCalledWith(2);
+    // Drag slider directly on unmanaged background tab (3) without switching tabs!
+    const slider = screen.getByRole("slider", { name: "Âm lượng Background Meet" });
+    fireEvent.change(slider, { target: { value: "40" } });
 
-    // Filter to audible/managed tabs hides silent Google Docs tab.
-    fireEvent.click(screen.getByRole("tab", { name: /đang phát & chỉnh/i }));
-    expect(screen.queryByText("Google Docs")).toBeNull();
-    expect(screen.getByText("Spotify Web")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("volume-readout-3")).toHaveTextContent("40%");
+    });
+    expect(mock.focusTab).not.toHaveBeenCalled();
+    expect(mock.getMediaStreamId).not.toHaveBeenCalled();
   });
 
   it("controls per-tab mute/unmute, presets, boost warning, reset, and stop independently", async () => {
@@ -273,42 +267,42 @@ describe("Multi-Tab Mixer Popup UI", () => {
       expect(screen.getByTestId("volume-readout-10")).toHaveTextContent("100%");
     });
 
-    // Stop YouTube returns row to "Bật điều khiển" while Meet keeps running.
+    // Stop YouTube returns row to "Sẵn sàng" while Meet keeps running.
     fireEvent.click(screen.getByRole("button", { name: "Dừng điều khiển YouTube" }));
-    expect(
-      await screen.findByRole("button", { name: "Bật điều khiển âm lượng cho YouTube" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Sẵn sàng")).toBeInTheDocument();
     expect(screen.getByTestId("volume-readout-20")).toHaveTextContent("100%");
   });
 
-  it("offers focus-tab shortcut when Chrome requires activeTab gesture on a background tab", async () => {
+  it("offers Mute tab and optional TabCapture jump when a background tab uses raw Web Audio without media tags", async () => {
     const mock = createMixerMockTransport({
       tabs: [
         {
           id: 7,
           windowId: 99,
           index: 0,
-          title: "Background Radio",
-          url: "https://radio.example.com",
+          title: "Web Audio Game",
+          url: "https://game.example.com",
           audible: true,
           active: false,
           currentWindow: true,
         },
       ],
-      getMediaStreamIdImpl: async () => {
-        throw new Error("Extension has not been invoked for the current page (see activeTab permission).");
+      failSetVolumeWith: {
+        code: "DOM_MEDIA_NOT_FOUND",
+        message: "Chưa phát hiện thẻ video/audio chuẩn trên tab nền này.",
       },
     });
 
     render(<App transport={mock.transport} />);
-    const enableBtn = await screen.findByRole("button", {
-      name: "Bật điều khiển âm lượng cho Background Radio",
-    });
+    const slider = await screen.findByRole("slider", { name: "Âm lượng Web Audio Game" });
+    fireEvent.change(slider, { target: { value: "50" } });
 
-    fireEvent.click(enableBtn);
-    const jumpBtn = await screen.findByRole("button", { name: "Chuyển tới tab để bật" });
-    fireEvent.click(jumpBtn);
+    expect(
+      await screen.findByText("Chưa phát hiện thẻ video/audio chuẩn trên tab nền này."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mute tab" })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Mở tab để TabCapture" }));
     expect(mock.focusTab).toHaveBeenCalledWith(7, 99);
   });
 });

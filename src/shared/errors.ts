@@ -2,6 +2,7 @@ export type ErrorCode =
   | "UNSUPPORTED_URL"
   | "INCOGNITO_UNSUPPORTED"
   | "BACKGROUND_TAB_NEEDS_INVOCATION"
+  | "DOM_MEDIA_NOT_FOUND"
   | "STREAM_ID_FAILED"
   | "OFFSCREEN_CREATE_FAILED"
   | "GET_USER_MEDIA_FAILED"
@@ -29,7 +30,12 @@ export const ERROR_CATALOG: Record<ErrorCode, { message: string; recoverable: bo
   },
   BACKGROUND_TAB_NEEDS_INVOCATION: {
     message:
-      "Chrome yêu cầu chuyển sang tab này và bấm icon TabSound một lần để cấp quyền capture âm thanh.",
+      "Tab này cần mở trực tiếp một lần nếu muốn bật TabCapture toàn trang; vẫn có thể Mute/Unmute ngay tại đây.",
+    recoverable: true,
+  },
+  DOM_MEDIA_NOT_FOUND: {
+    message:
+      "Chưa phát hiện thẻ video/audio chuẩn trên tab nền này; bạn vẫn có thể Mute/Unmute hoặc mở tab để dùng TabCapture.",
     recoverable: true,
   },
   STREAM_ID_FAILED: {

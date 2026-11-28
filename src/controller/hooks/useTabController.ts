@@ -104,10 +104,7 @@ function createDefaultTransport(): ControllerTransport {
       };
     },
     addTabEventsListener: (onChange) => {
-      const handleUpdated = (
-        _tabId: number,
-        changeInfo: chrome.tabs.OnUpdatedInfo,
-      ) => {
+      const handleUpdated = (_tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo) => {
         if (
           changeInfo.audible !== undefined ||
           changeInfo.title !== undefined ||
@@ -141,6 +138,15 @@ function isControllerMessage(raw: unknown): raw is ControllerIncomingMessage {
   }
   const msg = raw as { target?: unknown; type?: unknown };
   return msg.target === "controller" && msg.type === "TAB_STATE_UPDATED";
+}
+
+function toMeta(tab: BrowserTabQueryItem & { id: number }): TabMetadata {
+  return {
+    tabId: tab.id,
+    title: tab.title,
+    url: tab.url ?? tab.pendingUrl,
+    faviconUrl: tab.favIconUrl,
+  };
 }
 
 function makeDefaultState(meta: TabMetadata, overrides?: Partial<TabAudioState>): TabAudioState {
@@ -245,28 +251,28 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     }));
   }, []);
 
-  const enableTabInternal = useCallback(
-    async (tab: BrowserTabQueryItem & { id: number }) => {
-      const tabId = tab.id;
-      const meta: TabMetadata = {
-        tabId,
-        title: tab.title,
-        url: tab.url ?? tab.pendingUrl,
-        faviconUrl: tab.favIconUrl,
-      };
+  const getTabMetaById = useCallback((tabId: number): TabMetadata => {
+    const found = browserTabsRef.current.find((t) => t.id === tabId);
+    if (found && isValidTabId(found.id)) {
+      return toMeta(found as BrowserTabQueryItem & { id: number });
+    }
+    return { tabId };
+  }, []);
 
-      setTabBusy(tabId, true);
-      setCommandError(null);
-      upsertLocalState(makeDefaultState(meta, { status: "STARTING" }));
+  const startTabCapture = useCallback(
+    async (tab: BrowserTabQueryItem & { id: number }): Promise<boolean> => {
+      const meta = toMeta(tab);
+      const transport = transportRef.current;
+
+      setTabBusy(meta.tabId, true);
+      upsertLocalState(makeDefaultState(meta, { status: "STARTING", controlMode: "tabCapture" }));
 
       try {
         let streamId: string;
         try {
-          streamId = await transportRef.current.getMediaStreamId(tabId);
+          streamId = await transport.getMediaStreamId(meta.tabId);
         } catch (error) {
-          if (!mountedRef.current) {
-            return;
-          }
+          if (!mountedRef.current) return false;
           const info = toErrorInfo(error, "STREAM_ID_FAILED");
           upsertLocalState(
             makeDefaultState(meta, {
@@ -275,10 +281,10 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
               errorMessage: info.message,
             }),
           );
-          return;
+          return false;
         }
 
-        const startRes = await transportRef.current.sendMessage<TabAudioState>({
+        const startRes = await transport.sendMessage<TabAudioState>({
           target: "service-worker",
           type: "START_POPUP_CAPTURE",
           requestId: createRequestId(),
@@ -286,28 +292,72 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
           streamId,
         });
 
-        if (!mountedRef.current) {
-          return;
-        }
+        if (!mountedRef.current) return false;
 
         if (startRes.ok) {
           upsertLocalState(startRes.data);
+          return true;
+        }
+
+        upsertLocalState(
+          makeDefaultState(meta, {
+            status: "ERROR",
+            errorCode: startRes.errorCode,
+            errorMessage: startRes.message,
+          }),
+        );
+        return false;
+      } finally {
+        if (mountedRef.current) {
+          setTabBusy(meta.tabId, false);
+        }
+      }
+    },
+    [setTabBusy, upsertLocalState],
+  );
+
+  const enableTabInternal = useCallback(
+    async (tab: BrowserTabQueryItem & { id: number }) => {
+      const isCurrentActive = Boolean(tab.active) && tab.currentWindow !== false;
+      if (isCurrentActive) {
+        const captured = await startTabCapture(tab);
+        if (captured) {
+          return;
+        }
+      }
+
+      // For background tabs (or fallback), activate DOM volume control directly without switching tabs.
+      const meta = toMeta(tab);
+      setTabBusy(meta.tabId, true);
+      try {
+        const res = await transportRef.current.sendMessage<TabAudioState>({
+          target: "service-worker",
+          type: "SET_VOLUME",
+          requestId: createRequestId(),
+          tabId: meta.tabId,
+          volume: DEFAULT_VOLUME,
+          tab: meta,
+        });
+        if (!mountedRef.current) return;
+        if (res.ok) {
+          setCommandError(null);
+          upsertLocalState(res.data);
         } else {
           upsertLocalState(
             makeDefaultState(meta, {
               status: "ERROR",
-              errorCode: startRes.errorCode,
-              errorMessage: startRes.message,
+              errorCode: res.errorCode,
+              errorMessage: res.message,
             }),
           );
         }
       } finally {
         if (mountedRef.current) {
-          setTabBusy(tabId, false);
+          setTabBusy(meta.tabId, false);
         }
       }
     },
-    [setTabBusy, upsertLocalState],
+    [setTabBusy, startTabCapture, upsertLocalState],
   );
 
   const refreshData = useCallback(async () => {
@@ -322,7 +372,10 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     ]);
 
     if (!mountedRef.current) {
-      return { queriedTabs: [] as BrowserTabQueryItem[], serverStates: {} as Record<string, TabAudioState> };
+      return {
+        queriedTabs: [] as BrowserTabQueryItem[],
+        serverStates: {} as Record<string, TabAudioState>,
+      };
     }
 
     setBrowserTabs(queriedTabs);
@@ -330,7 +383,6 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     const serverStates = statesRes.ok && statesRes.data ? statesRes.data : {};
     setStatesByTab((prev) => {
       const merged: Record<string, TabAudioState> = { ...serverStates };
-      // Preserve transient local ERROR / STARTING states for tabs not yet confirmed by SW.
       for (const [key, localState] of Object.entries(prev)) {
         if (!merged[key] && (localState.status === "ERROR" || localState.status === "STARTING")) {
           merged[key] = localState;
@@ -377,12 +429,11 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
           return;
         }
 
-        // Auto-capture the active tab on open if it is currently playing audio and unmanaged.
         if (!autoCapturedRef.current) {
           autoCapturedRef.current = true;
           const activeAudibleTab = queriedTabs.find((tab) => {
             if (!isValidTabId(tab.id)) return false;
-            const isCurrent = tab.currentWindow ? tab.active : tab.active;
+            const isCurrent = Boolean(tab.active) && tab.currentWindow !== false;
             if (!isCurrent || !tab.audible) return false;
             const urlCheck = isSupportedTabUrl(tab.url ?? tab.pendingUrl, tab.incognito);
             if (!urlCheck.supported) return false;
@@ -391,7 +442,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
           });
 
           if (activeAudibleTab && isValidTabId(activeAudibleTab.id)) {
-            void enableTabInternal(activeAudibleTab as BrowserTabQueryItem & { id: number });
+            void startTabCapture(activeAudibleTab as BrowserTabQueryItem & { id: number });
           }
         }
       } catch {
@@ -412,7 +463,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
       unsubscribeMessages();
       unsubscribeTabs?.();
     };
-  }, [enableTabInternal, refreshData, upsertLocalState]);
+  }, [refreshData, startTabCapture, upsertLocalState]);
 
   const flushVolumeForTab = useCallback(
     async (tabId: number) => {
@@ -427,12 +478,14 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
       volumeInFlightTabsRef.current.add(tabId);
 
       try {
+        const meta = getTabMetaById(tabId);
         const result = await transportRef.current.sendMessage<TabAudioState>({
           target: "service-worker",
           type: "SET_VOLUME",
           requestId: createRequestId(),
           tabId,
           volume: nextVolume,
+          tab: meta,
         });
         if (!mountedRef.current) {
           return;
@@ -441,7 +494,37 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
           setCommandError(null);
           upsertLocalState(result.data);
         } else {
-          setCommandError(result.message);
+          // If this tab is the active tab and has no <video>/<audio> tags, fall back to tabCapture.
+          const targetTab = browserTabsRef.current.find((t) => t.id === tabId);
+          const isCurrentActive =
+            Boolean(targetTab?.active) && targetTab?.currentWindow !== false;
+          if (result.errorCode === "DOM_MEDIA_NOT_FOUND" && isCurrentActive && targetTab) {
+            const ok = await startTabCapture(
+              targetTab as BrowserTabQueryItem & { id: number },
+            );
+            if (ok) {
+              const retryRes = await transportRef.current.sendMessage<TabAudioState>({
+                target: "service-worker",
+                type: "SET_VOLUME",
+                requestId: createRequestId(),
+                tabId,
+                volume: nextVolume,
+                tab: meta,
+              });
+              if (retryRes.ok && mountedRef.current) {
+                upsertLocalState(retryRes.data);
+                return;
+              }
+            }
+          }
+
+          upsertLocalState(
+            makeDefaultState(meta, {
+              status: "ERROR",
+              errorCode: result.errorCode,
+              errorMessage: result.message,
+            }),
+          );
         }
       } catch {
         if (mountedRef.current) {
@@ -454,7 +537,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         }
       }
     },
-    [upsertLocalState],
+    [getTabMetaById, startTabCapture, upsertLocalState],
   );
 
   const setVolume = useCallback(
@@ -485,7 +568,14 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
             upsertLocalState(result.data);
           }
         } else {
-          setCommandError(result.message);
+          const meta = getTabMetaById(tabId);
+          upsertLocalState(
+            makeDefaultState(meta, {
+              status: "ERROR",
+              errorCode: result.errorCode,
+              errorMessage: result.message,
+            }),
+          );
         }
       } catch {
         if (mountedRef.current) {
@@ -497,7 +587,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         }
       }
     },
-    [setTabBusy, upsertLocalState],
+    [getTabMetaById, setTabBusy, upsertLocalState],
   );
 
   const setMute = useCallback(
@@ -509,9 +599,10 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         requestId: createRequestId(),
         tabId,
         muted,
+        tab: getTabMetaById(tabId),
       });
     },
-    [runTabAction],
+    [getTabMetaById, runTabAction],
   );
 
   const resetVolume = useCallback(
@@ -522,9 +613,10 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         type: "RESET_VOLUME",
         requestId: createRequestId(),
         tabId,
+        tab: getTabMetaById(tabId),
       });
     },
-    [runTabAction],
+    [getTabMetaById, runTabAction],
   );
 
   const stopCapture = useCallback(

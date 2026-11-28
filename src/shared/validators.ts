@@ -140,16 +140,31 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
       }
       return null;
     case "SET_VOLUME":
-      if (isValidTabId(raw.tabId) && isValidVolume(raw.volume)) {
+      if (
+        isValidTabId(raw.tabId) &&
+        isValidVolume(raw.volume) &&
+        (raw.tab === undefined || isValidTabMetadata(raw.tab))
+      ) {
         return raw as unknown as ServiceWorkerIncomingMessage;
       }
       return null;
     case "SET_MUTE":
-      if (isValidTabId(raw.tabId) && typeof raw.muted === "boolean") {
+      if (
+        isValidTabId(raw.tabId) &&
+        typeof raw.muted === "boolean" &&
+        (raw.tab === undefined || isValidTabMetadata(raw.tab))
+      ) {
         return raw as unknown as ServiceWorkerIncomingMessage;
       }
       return null;
     case "RESET_VOLUME":
+      if (
+        isValidTabId(raw.tabId) &&
+        (raw.tab === undefined || isValidTabMetadata(raw.tab))
+      ) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
     case "STOP_CAPTURE":
     case "RESUME_AUDIO_CONTEXT":
     case "PIPELINE_ENDED":

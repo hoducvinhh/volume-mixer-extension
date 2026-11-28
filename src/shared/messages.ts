@@ -109,6 +109,7 @@ export interface UiSetVolumeMessage {
   requestId: string;
   tabId: number;
   volume: number;
+  tab?: TabMetadata;
 }
 
 export interface UiSetMuteMessage {
@@ -117,6 +118,7 @@ export interface UiSetMuteMessage {
   requestId: string;
   tabId: number;
   muted: boolean;
+  tab?: TabMetadata;
 }
 
 export interface UiResetVolumeMessage {
@@ -124,6 +126,7 @@ export interface UiResetVolumeMessage {
   type: "RESET_VOLUME";
   requestId: string;
   tabId: number;
+  tab?: TabMetadata;
 }
 
 export interface UiStopCaptureMessage {

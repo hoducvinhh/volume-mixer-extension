@@ -237,6 +237,16 @@ body {
   flex-shrink: 0;
 }
 
+.idle-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
 .status-badge {
   display: inline-flex;
   align-items: center;

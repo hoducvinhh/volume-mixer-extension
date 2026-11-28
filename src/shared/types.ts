@@ -8,6 +8,8 @@ export type CaptureStatus =
   | "ERROR"
   | "UNSUPPORTED";
 
+export type ControlMode = "tabCapture" | "dom";
+
 export interface TabAudioState {
   tabId: number;
   title?: string;
@@ -17,6 +19,8 @@ export interface TabAudioState {
   isMuted: boolean;
   lastNonZeroVolume: number; // 1..200
   status: CaptureStatus;
+  controlMode?: ControlMode;
+  boostLimited?: boolean;
   startedAt: number;
   updatedAt: number;
   hasAudioTrack?: boolean;

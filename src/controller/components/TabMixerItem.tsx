@@ -37,6 +37,7 @@ export function TabMixerItem({
   const showFavicon = Boolean(faviconUrl) && !faviconFailed && !faviconUrl?.startsWith("chrome://");
 
   const isManaged = state.status === "ACTIVE" || state.status === "MUTED";
+  const showMixerControls = isManaged || state.status === "NOT_ENABLED";
   const effectivePercent = state.isMuted ? 0 : state.volume;
   const fillRatio = ((effectivePercent - MIN_VOLUME) / (MAX_VOLUME - MIN_VOLUME)) * 100;
   const effectivelyMuted = state.isMuted || state.volume === 0;
@@ -44,6 +45,7 @@ export function TabMixerItem({
 
   const needsInvocation =
     state.status === "ERROR" && state.errorCode === "BACKGROUND_TAB_NEEDS_INVOCATION";
+  const isDomNotFound = state.status === "ERROR" && state.errorCode === "DOM_MEDIA_NOT_FOUND";
   const isSuspended = state.status === "ERROR" && state.errorCode === "AUDIO_CONTEXT_SUSPENDED";
   const isRecoverable =
     state.status === "ERROR" &&
@@ -95,15 +97,7 @@ export function TabMixerItem({
           {state.status !== "NOT_ENABLED" ? (
             <StatusBadge status={state.status} />
           ) : (
-            <button
-              type="button"
-              className="mini-btn mini-btn--enable"
-              disabled={isBusy}
-              aria-label={`Bật điều khiển âm lượng cho ${displayTitle}`}
-              onClick={() => onEnable(tabId)}
-            >
-              Bật điều khiển
-            </button>
+            <span className="idle-chip">Sẵn sàng</span>
           )}
         </div>
       </div>
@@ -115,7 +109,7 @@ export function TabMixerItem({
         </div>
       )}
 
-      {isManaged && (
+      {showMixerControls && (
         <div className="mixer-controls">
           <div className="mixer-slider-row">
             <button
@@ -183,53 +177,60 @@ export function TabMixerItem({
             </span>
           </div>
 
-          <div className="mixer-footer-row">
-            <div className="mini-presets" role="group" aria-label={`Mức đặt trước cho ${displayTitle}`}>
-              {VOLUME_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={isBusy}
-                  className={`mini-preset-btn ${
-                    effectivePercent === preset ? "mini-preset-btn--active" : ""
-                  }`}
-                  aria-pressed={effectivePercent === preset}
-                  aria-label={`Đặt ${displayTitle} ${preset}%`}
-                  onClick={() => onVolumeChange(tabId, preset)}
-                >
-                  {preset}%
-                </button>
-              ))}
-            </div>
+          {isManaged && (
+            <div className="mixer-footer-row">
+              <div className="mini-presets" role="group" aria-label={`Mức đặt trước cho ${displayTitle}`}>
+                {VOLUME_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={isBusy}
+                    className={`mini-preset-btn ${
+                      effectivePercent === preset ? "mini-preset-btn--active" : ""
+                    }`}
+                    aria-pressed={effectivePercent === preset}
+                    aria-label={`Đặt ${displayTitle} ${preset}%`}
+                    onClick={() => onVolumeChange(tabId, preset)}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
 
-            <div className="mini-actions">
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={isBusy}
-                aria-label={`Reset ${displayTitle} về 100%`}
-                onClick={() => onReset(tabId)}
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                className="mini-btn mini-btn--stop"
-                disabled={isBusy}
-                aria-label={`Dừng điều khiển ${displayTitle}`}
-                onClick={() => onStop(tabId)}
-              >
-                Stop
-              </button>
+              <div className="mini-actions">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={isBusy}
+                  aria-label={`Reset ${displayTitle} về 100%`}
+                  onClick={() => onReset(tabId)}
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn mini-btn--stop"
+                  disabled={isBusy}
+                  aria-label={`Dừng điều khiển ${displayTitle}`}
+                  onClick={() => onStop(tabId)}
+                >
+                  Stop
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {isBoosted && (
             <p className="boost-note" role="note">
               Mức &gt;100% có thể gây méo tiếng
             </p>
           )}
-          {state.hasAudioTrack === false && (
+          {state.boostLimited && (
+            <p className="subtle-notice" role="note">
+              Tab nền bị giới hạn tối đa 100% do chính sách CORS của nguồn phát.
+            </p>
+          )}
+          {isManaged && state.hasAudioTrack === false && (
             <p className="subtle-notice" role="status">
               Chưa phát hiện luồng âm thanh trên tab này.
             </p>
@@ -243,14 +244,24 @@ export function TabMixerItem({
             {state.errorMessage ?? ERROR_CATALOG.UNKNOWN_ERROR.message}
           </p>
           <div className="item-error-actions">
-            {needsInvocation && (
-              <button
-                type="button"
-                className="mini-btn mini-btn--enable"
-                onClick={() => onFocusTab(tabId, windowId)}
-              >
-                Chuyển tới tab để bật
-              </button>
+            {(needsInvocation || isDomNotFound) && (
+              <>
+                <button
+                  type="button"
+                  className="mini-btn mini-btn--enable"
+                  disabled={isBusy}
+                  onClick={() => onToggleMute(tabId, true)}
+                >
+                  Mute tab
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => onFocusTab(tabId, windowId)}
+                >
+                  Mở tab để TabCapture
+                </button>
+              </>
             )}
             {isSuspended && (
               <button
@@ -262,7 +273,7 @@ export function TabMixerItem({
                 Kích hoạt lại audio
               </button>
             )}
-            {!needsInvocation && isRecoverable && (
+            {!needsInvocation && !isDomNotFound && isRecoverable && (
               <button
                 type="button"
                 className="mini-btn mini-btn--enable"
