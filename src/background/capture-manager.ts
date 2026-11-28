@@ -99,6 +99,30 @@ export class CaptureManager {
     });
   }
 
+  private async getAllLiveTabStates(): Promise<Record<string, TabAudioState>> {
+    const stored = await this.sessionStore.getAllTabStates();
+    const livePipelines = await this.offscreen.getPipelineStatus();
+    const liveByTab = new Map(livePipelines.map((p) => [p.tabId, p]));
+    const nextStates: Record<string, TabAudioState> = {};
+
+    for (const [key, state] of Object.entries(stored)) {
+      const live = liveByTab.get(state.tabId);
+      if (live) {
+        nextStates[key] = this.mergePipelineIntoState(state, state.tabId, live);
+        liveByTab.delete(state.tabId);
+      } else if (state.status === "ERROR") {
+        nextStates[key] = state;
+      }
+    }
+
+    for (const [tabId, live] of liveByTab.entries()) {
+      nextStates[String(tabId)] = this.mergePipelineIntoState(undefined, tabId, live);
+    }
+
+    await this.sessionStore.replaceAllTabStates(nextStates);
+    return nextStates;
+  }
+
   private async getLiveTabState(tab: TabMetadata): Promise<TabAudioState | null> {
     const live = await this.offscreen.getPipelineStatus(tab.tabId);
     const existing = await this.sessionStore.getTabState(tab.tabId);
@@ -222,6 +246,11 @@ export class CaptureManager {
 
   async handleMessage(message: ServiceWorkerIncomingMessage): Promise<CommandResult> {
     switch (message.type) {
+      case "GET_ALL_TAB_STATES": {
+        const allStates = await this.getAllLiveTabStates();
+        return okResult(message.requestId, allStates);
+      }
+
       case "GET_TAB_STATE": {
         const liveState = await this.getLiveTabState(message.tab);
         return okResult(message.requestId, liveState);

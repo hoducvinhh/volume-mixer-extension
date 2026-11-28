@@ -82,6 +82,12 @@ export type OffscreenCommandMessage =
   | OffscreenResumeAudioContextMessage;
 
 // Popup / Offscreen -> Service Worker messages
+export interface GetAllTabStatesMessage {
+  target: "service-worker";
+  type: "GET_ALL_TAB_STATES";
+  requestId: string;
+}
+
 export interface GetTabStateMessage {
   target: "service-worker";
   type: "GET_TAB_STATE";
@@ -158,6 +164,7 @@ export interface PipelineEndedEvent {
 }
 
 export type ServiceWorkerIncomingMessage =
+  | GetAllTabStatesMessage
   | GetTabStateMessage
   | StartPopupCaptureMessage
   | UiSetVolumeMessage

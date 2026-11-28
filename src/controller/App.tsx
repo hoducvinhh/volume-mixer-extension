@@ -1,8 +1,4 @@
-import { ErrorPanel } from "./components/ErrorPanel.tsx";
-import { MuteButton } from "./components/MuteButton.tsx";
-import { TabHeader } from "./components/TabHeader.tsx";
-import { VolumePresets } from "./components/VolumePresets.tsx";
-import { VolumeSlider } from "./components/VolumeSlider.tsx";
+import { TabMixerItem } from "./components/TabMixerItem.tsx";
 import { useTabController, type ControllerTransport } from "./hooks/useTabController.ts";
 
 interface AppProps {
@@ -11,160 +7,133 @@ interface AppProps {
 
 export function App({ transport }: AppProps) {
   const {
-    state,
+    tabs,
+    filteredTabs,
+    filterMode,
+    setFilterMode,
+    managedCount,
+    audibleCount,
     isLoading,
-    isBusy,
+    busyTabIds,
     commandError,
+    enableTab,
     setVolume,
     setMute,
     resetVolume,
     stopCapture,
-    retryCapture,
     resumeAudioContext,
+    clearTabError,
+    focusTab,
     closeController,
   } = useTabController(transport);
 
-  if (isLoading) {
-    return (
-      <main className="controller-shell">
-        <div className="centered-panel" role="status">
-          <div className="spinner" aria-hidden="true" />
-          <p className="panel-text">Đang tải trạng thái tab...</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!state) {
-    return (
-      <main className="controller-shell">
-        <TabHeader status="NOT_ENABLED" />
-        <section className="centered-panel">
-          <p className="panel-text">
-            Chưa có tab nào được chọn. Hãy bấm icon TabSound trên tab bạn muốn điều chỉnh âm lượng.
-          </p>
-          <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
-            Close
-          </button>
-        </section>
-      </main>
-    );
-  }
-
   return (
     <main className="controller-shell">
-      <TabHeader
-        title={state.title}
-        url={state.url}
-        faviconUrl={state.faviconUrl}
-        status={state.status}
-      />
-
-      {state.status === "STARTING" && (
-        <section className="centered-panel" role="status" aria-live="polite">
-          <div className="spinner" aria-hidden="true" />
-          <p className="panel-text">Đang khởi tạo điều khiển âm thanh cho tab này...</p>
-        </section>
-      )}
-
-      {(state.status === "ACTIVE" || state.status === "MUTED") && (
-        <div className="controls-body">
-          <VolumeSlider
-            volume={state.volume}
-            isMuted={state.isMuted}
-            disabled={isBusy}
-            onChange={setVolume}
-          />
-
-          <VolumePresets
-            currentVolume={state.isMuted ? 0 : state.volume}
-            disabled={isBusy}
-            onSelectPreset={setVolume}
-          />
-
-          {state.hasAudioTrack === false && (
-            <p className="subtle-notice" role="status">
-              Chưa phát hiện luồng âm thanh đang phát trên tab này.
-            </p>
-          )}
-
-          {commandError && (
-            <p className="inline-error" role="alert">
-              {commandError}
-            </p>
-          )}
-
-          <div className="actions-row">
-            <MuteButton
-              isMuted={state.isMuted}
-              volume={state.volume}
-              lastNonZeroVolume={state.lastNonZeroVolume}
-              disabled={isBusy}
-              onToggleMute={(nextMuted) => {
-                void setMute(nextMuted);
-              }}
-            />
-            <button
-              type="button"
-              className="action-btn"
-              disabled={isBusy}
-              onClick={() => {
-                void resetVolume();
-              }}
-            >
-              Reset 100%
-            </button>
+      <header className="mixer-header">
+        <div className="brand-bar">
+          <div className="brand-title-wrap">
+            <svg className="brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="6" fill="#1E293B" stroke="#334155" />
+              <path d="M6.5 9.8h2.6l3.4-2.8v10l-3.4-2.8H6.5V9.8Z" fill="#F8FAFC" />
+              <path
+                d="M15.2 9.2a4 4 0 0 1 0 5.6m2.2-7.8a7 7 0 0 1 0 10"
+                stroke="#22C55E"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="brand-name">TabSound</span>
           </div>
 
+          <span className="summary-pill" aria-live="polite">
+            {managedCount > 0 ? `${managedCount} đang chỉnh` : `${audibleCount} đang phát`}
+          </span>
+        </div>
+
+        <div className="filter-bar" role="tablist" aria-label="Lọc danh sách tab">
           <button
             type="button"
-            className="action-btn action-btn--stop"
-            disabled={isBusy}
-            onClick={() => {
-              void stopCapture();
-            }}
+            role="tab"
+            aria-selected={filterMode === "all"}
+            className={`filter-btn ${filterMode === "all" ? "filter-btn--active" : ""}`}
+            onClick={() => setFilterMode("all")}
           >
-            Stop control
+            Tất cả tab ({tabs.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterMode === "audible"}
+            className={`filter-btn ${filterMode === "audible" ? "filter-btn--active" : ""}`}
+            onClick={() => setFilterMode("audible")}
+          >
+            Đang phát &amp; chỉnh ({audibleCount})
           </button>
         </div>
+      </header>
+
+      {commandError && (
+        <p className="inline-error" role="alert">
+          {commandError}
+        </p>
       )}
 
-      {(state.status === "ERROR" || state.status === "UNSUPPORTED") && (
-        <ErrorPanel
-          status={state.status}
-          errorCode={state.errorCode}
-          errorMessage={state.errorMessage}
-          isBusy={isBusy}
-          onRetry={() => {
-            void retryCapture();
-          }}
-          onResumeAudio={() => {
-            void resumeAudioContext();
-          }}
-          onClose={closeController}
-        />
-      )}
-
-      {state.status === "NOT_ENABLED" && (
-        <section className="centered-panel">
+      {isLoading ? (
+        <div className="centered-panel" role="status">
+          <div className="spinner" aria-hidden="true" />
+          <p className="panel-text">Đang tải danh sách tab...</p>
+        </div>
+      ) : filteredTabs.length === 0 ? (
+        <div className="centered-panel">
           <p className="panel-text">
-            Đã tắt điều khiển âm thanh cho tab này. Bạn có thể bật lại ngay hoặc đóng popup.
+            {filterMode === "audible" && tabs.length > 0
+              ? "Hiện chưa có tab nào đang phát âm thanh hoặc được bật TabSound."
+              : "Không có tab web hợp lệ nào đang mở (các trang hệ thống chrome://, edge:// và tab ẩn danh không được hỗ trợ)."}
           </p>
           <div className="error-actions">
-            <button
-              type="button"
-              className="action-btn action-btn--primary"
-              disabled={isBusy}
-              onClick={() => {
-                void retryCapture();
-              }}
-            >
-              Bật lại
-            </button>
+            {filterMode === "audible" && tabs.length > 0 && (
+              <button
+                type="button"
+                className="action-btn action-btn--primary"
+                onClick={() => setFilterMode("all")}
+              >
+                Xem tất cả tab ({tabs.length})
+              </button>
+            )}
             <button type="button" className="action-btn action-btn--ghost" onClick={closeController}>
               Close
             </button>
           </div>
+        </div>
+      ) : (
+        <section className="mixer-list" aria-label="Danh sách tab điều chỉnh âm lượng">
+          {filteredTabs.map((record) => (
+            <TabMixerItem
+              key={record.tabId}
+              record={record}
+              isBusy={busyTabIds.has(record.tabId)}
+              onEnable={(id) => {
+                void enableTab(id);
+              }}
+              onVolumeChange={setVolume}
+              onToggleMute={(id, nextMuted) => {
+                void setMute(id, nextMuted);
+              }}
+              onReset={(id) => {
+                void resetVolume(id);
+              }}
+              onStop={(id) => {
+                void stopCapture(id);
+              }}
+              onResumeAudio={(id) => {
+                void resumeAudioContext(id);
+              }}
+              onClearError={clearTabError}
+              onFocusTab={(id, winId) => {
+                void focusTab(id, winId);
+              }}
+            />
+          ))}
         </section>
       )}
     </main>

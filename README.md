@@ -1,13 +1,13 @@
-# TabSound — Per-Tab Volume Controller (MVP v0.1.0)
+# TabSound — Per-Tab Volume Controller (v0.2.0)
 
-**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, cho phép điều chỉnh âm lượng độc lập (`0%–200%`) cho từng tab trình duyệt mà không làm thay đổi âm lượng hệ thống hay các tab khác. Toàn bộ xử lý âm thanh chạy hoàn toàn cục bộ trên thiết bị người dùng, không có backend và không gửi dữ liệu duyệt web ra ngoài.
+**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị toàn bộ các tab có thể phát âm thanh trên trình duyệt ngay trong **1 popup duy nhất gắn dưới icon extension**, giúp bạn điều chỉnh âm lượng độc lập (`0%–200%`) cho từng tab mà không ảnh hưởng âm lượng hệ thống.
 
 ---
 
 ## Mục lục
 
 - [Vấn đề và Giải pháp](#vấn-đề-và-giải-pháp)
-- [Tính năng MVP](#tính-năng-mvp)
+- [Tính năng chính](#tính-năng-chính)
 - [Kiến trúc kỹ thuật](#kiến-trúc-kỹ-thuật)
 - [Quyền truy cập & Quyền riêng tư](#quyền-truy-cập--quyền-riêng-tư)
 - [Cài đặt & Sử dụng chi tiết](#cài-đặt--sử-dụng-chi-tiết)
@@ -15,15 +15,15 @@
 - [Xử lý sự cố (Troubleshooting)](#xử-lý-sự-cố-troubleshooting)
 - [Phát triển & Kiểm thử](#phát-triển--kiểm-thử)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-- [Giới hạn phiên bản MVP](#giới-hạn-phiên-bản-mvp)
+- [Giới hạn phiên bản hiện tại](#giới-hạn-phiên-bản-hiện-tại)
 
 ---
 
 ## Vấn đề và Giải pháp
 
-Chrome và Edge chỉ hỗ trợ mute/unmute từng tab, không có thanh trượt âm lượng riêng biệt. Khi mở đồng thời nhiều nguồn âm thanh (video hướng dẫn, nhạc nền, cuộc họp Google Meet), người dùng thường phải chỉnh âm lượng chung của hệ điều hành hoặc tìm điều khiển bên trong từng trang web.
+Chrome và Edge chỉ hỗ trợ mute/unmute từng tab, không có thanh trượt âm lượng riêng biệt. Khi mở đồng thời nhiều tab (YouTube, Spotify Web, Google Meet, lớp học online), người dùng phải chỉnh âm lượng chung của hệ điều hành hoặc tìm nút âm lượng trên từng trang web.
 
-TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu luồng audio của tab do người dùng chủ động chọn, đưa qua **Web Audio API** (`MediaStreamAudioSourceNode -> GainNode -> AudioContext.destination`) bên trong một **Offscreen Document**, giúp đặt gain riêng từ `0.0` (`0%`) đến `2.0` (`200%`) cho từng `tabId`.
+TabSound thu luồng audio qua `chrome.tabCapture` và đưa qua **Web Audio API** (`MediaStreamAudioSourceNode -> GainNode -> AudioContext.destination`) bên trong một **Offscreen Document**, giúp đặt gain riêng từ `0.0` (`0%`) đến `2.0` (`200%`) cho từng `tabId`.
 
 | Ví dụ Tab | Âm lượng đặt | Gain áp dụng |
 |---|---:|---:|
@@ -34,14 +34,14 @@ TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu l
 
 ---
 
-## Tính năng MVP
+## Tính năng chính
 
-- **Thanh trượt âm lượng `0%–200%`:** Bước chỉnh `1%`, cập nhật `GainNode` mượt bằng `AudioParam.setTargetAtTime()` để tránh tiếng click/pop, không khởi tạo lại `MediaStream`.
-- **Mute / Unmute tức thì:** Khi mute, hệ thống giữ nguyên capture stream với gain `0` và lưu `lastNonZeroVolume` để khôi phục đúng mức trước đó khi unmute (mặc định `100%` nếu chưa có).
-- **Presets nhanh & Reset:** Hỗ trợ đặt nhanh `0%`, `25%`, `50%`, `75%`, `100%`, `150%` và nút `Reset 100%` (không tắt capture).
-- **Quản lý đồng thời nhiều tab:** Mỗi tab có một audio graph độc lập ánh xạ theo `tabId` trong một `AudioContext` duy nhất.
-- **Popup gọn ngay dưới icon extension:** Bấm icon TabSound trên thanh công cụ để mở popup điều khiển trực tiếp (không bật thêm cửa sổ riêng). Khi đóng popup, âm lượng vẫn giữ nguyên.
-- **Tự động giải phóng tài nguyên:** Khi đóng tab (`chrome.tabs.onRemoved`) hoặc bấm `Stop control`, extension dừng mọi `MediaStreamTrack`, ngắt kết nối `AudioNode`, xóa state khỏi `chrome.storage.session` và tự đóng Offscreen Document / `AudioContext` khi không còn tab nào hoạt động.
+- **Hiển thị toàn bộ tab có thể phát âm thanh trong 1 popup:** Liệt kê tất cả tab web hợp lệ đang mở trên trình duyệt (`http://`, `https://`, `file://`), tự động đưa các tab **đang chỉnh** và **đang phát âm thanh** lên đầu danh sách, kèm bộ lọc nhanh `Tất cả tab` / `Đang phát & chỉnh`.
+- **Thanh trượt âm lượng `0%–200%` cho từng tab:** Bước chỉnh `1%`, cập nhật `GainNode` mượt bằng `AudioParam.setTargetAtTime()` để tránh tiếng click/pop, không khởi tạo lại `MediaStream`.
+- **Mute / Unmute, Presets & Reset độc lập:** Đặt nhanh `0%`, `25%`, `50%`, `75%`, `100%`, `150%`, giữ nguyên `lastNonZeroVolume` khi mute, `Reset` về `100%` hoặc `Stop` cho từng tab riêng lẻ.
+- **Tự động bật cho tab hiện tại đang phát âm thanh:** Khi bạn mở popup trên một tab đang phát tiếng và chưa được quản lý, TabSound tự khởi tạo điều khiển ngay mà không cần thêm thao tác.
+- **Đóng popup không làm mất âm lượng:** Offscreen Document (`USER_MEDIA`) giữ mọi pipeline hoạt động liên tục trong suốt phiên làm việc; mở lại popup từ bất kỳ tab nào vẫn chỉnh được tất cả tab đang quản lý.
+- **Tự động giải phóng tài nguyên:** Khi đóng tab (`chrome.tabs.onRemoved`) hoặc bấm `Stop`, extension dừng `MediaStreamTrack`, ngắt `AudioNode`, xóa `chrome.storage.session` và tự đóng Offscreen Document / `AudioContext` khi không còn tab nào hoạt động.
 
 ---
 
@@ -50,22 +50,16 @@ TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu l
 ```mermaid
 flowchart TB
     U["Người dùng bấm icon TabSound"] --> POP["Toolbar Popup (controller/index.html)"]
-    POP --> VAL["Kiểm tra tabId, URL & chế độ ẩn danh"]
-    VAL --> CAP["chrome.tabCapture.getMediaStreamId()"]
+    POP --> Q["chrome.tabs.query({}) lọc các tab web hợp lệ"]
+    POP --> CAP["chrome.tabCapture.getMediaStreamId()"]
     CAP --> SW["Extension Service Worker"]
-    SW --> OFF_MGR["Khởi tạo / tái sử dụng Offscreen Document (USER_MEDIA)"]
+    SW --> OFF_MGR["Offscreen Document singleton (USER_MEDIA)"]
     OFF_MGR --> OFF["Offscreen Document (AudioEngine)"]
     OFF --> GUM["navigator.mediaDevices.getUserMedia(chromeMediaSource: tab)"]
     GUM --> GRAPH["MediaStreamAudioSourceNode -> GainNode (theo tabId) -> AudioContext.destination"]
     SW --> STORE["chrome.storage.session"]
-    POP -->|"SET_VOLUME / SET_MUTE / RESET / STOP"| SW
+    POP -->|"GET_ALL_TAB_STATES / SET_VOLUME / SET_MUTE / RESET / STOP"| SW
 ```
-
-### Quy ước thiết kế cốt lõi
-
-- **Dùng `action.default_popup`:** Khi người dùng bấm icon extension, trình duyệt mở popup gắn ngay dưới icon và tự động cấp quyền `activeTab` cho tab hiện tại để gọi `chrome.tabCapture.getMediaStreamId()`.
-- **Reason `USER_MEDIA`:** Offscreen Document dùng `reasons: ["USER_MEDIA"]` thay vì `AUDIO_PLAYBACK` để tránh bị Chrome tự đóng khi người dùng mute tab trong thời gian dài.
-- **Không cập nhật UI giả định:** UI chỉ hiển thị trạng thái mới (`Active`, mức `%`, `Muted`) sau khi nhận xác nhận từ Audio Engine qua Service Worker.
 
 ---
 
@@ -73,24 +67,25 @@ flowchart TB
 
 | Quyền (`manifest.json`) | Mục đích sử dụng |
 |---|---|
-| `tabCapture` | Thu audio stream của tab được người dùng chủ động bật TabSound. |
-| `activeTab` | Giới hạn quyền truy cập chỉ cho tab người dùng vừa bấm icon extension. |
+| `tabCapture` | Thu audio stream của tab được người dùng bật điều khiển. |
+| `activeTab` | Cấp quyền capture an toàn cho tab người dùng đang mở khi bấm icon extension. |
+| `tabs` | Lấy danh sách toàn bộ tab đang mở, tiêu đề, favicon và trạng thái phát âm thanh (`audible`) để hiển thị trong popup mixer. |
 | `offscreen` | Tạo Offscreen Document để chạy `getUserMedia` và Web Audio API trong MV3. |
 | `storage` | Lưu trạng thái phiên (`tabAudioStates`) trong `chrome.storage.session`. |
 
 **Cam kết quyền riêng tư:**
-- Không yêu cầu `host_permissions` cho mọi website, không đọc lịch sử duyệt web, không xin quyền microphone.
-- Không ghi file audio, không sử dụng telemetry/analytics và không tạo bất kỳ HTTP request nào ra ngoài.
+- Không yêu cầu `host_permissions` (`<all_urls>`), không đọc nội dung trang web, không xin quyền microphone.
+- Không ghi file audio, không dùng telemetry/analytics và không tạo bất kỳ HTTP request nào ra ngoài.
 - Không lưu `streamId`, `MediaStream`, hoặc `AudioNode` vào storage.
 
 ---
 
 ## Cài đặt & Sử dụng chi tiết
 
-### Bước 1: Yêu cầu môi trường & Build
+### Bước 1: Build từ mã nguồn
 
 - **Node.js** `>= 22` (khuyến nghị Node 24) và **npm**
-- **Google Chrome Desktop** phiên bản `>= 116` (hoặc **Microsoft Edge Chromium** phiên bản tương đương)
+- **Google Chrome Desktop** phiên bản `>= 116` (hoặc **Microsoft Edge Chromium**)
 
 ```bash
 git clone https://github.com/hoducvinhh/volume-mixer-extension.git
@@ -99,38 +94,25 @@ npm install
 npm run build
 ```
 
-Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong thư mục `dist/`.
-
 ### Bước 2: Nạp Unpacked Extension vào trình duyệt
 
-1. Mở trang quản lý tiện ích:
-   - **Chrome:** truy cập `chrome://extensions`
-   - **Edge:** truy cập `edge://extensions`
-2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển).
-3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) và chọn thư mục **`dist/`** trong dự án.
-4. Nhấn biểu tượng mảnh ghép (Extensions) trên thanh công cụ và **Pin (Ghim)** **TabSound** để thao tác nhanh.
+1. Mở `chrome://extensions` (Chrome) hoặc `edge://extensions` (Edge).
+2. Bật **Developer mode** (Chế độ dành cho nhà phát triển).
+3. Nhấn **Load unpacked** và chọn thư mục **`dist/`** trong dự án.
+4. Ghim (**Pin**) icon **TabSound** lên thanh công cụ trình duyệt.
 
-### Bước 3: Điều chỉnh âm lượng trên một hoặc nhiều tab
+### Bước 3: Sử dụng bảng điều khiển đa tab
 
-1. **Kích hoạt cho tab đầu tiên (Tab A):**
-   - Mở tab đang phát âm thanh (ví dụ YouTube).
-   - Bấm icon **TabSound** trên thanh công cụ trình duyệt.
-   - Popup nhỏ (`376px`) xổ xuống ngay từ icon extension, chuyển từ `Starting` sang `Active` với mức mặc định `100%`.
-2. **Chỉnh âm lượng:**
-   - **Kéo thanh slider** từ `0%` đến `200%` hoặc dùng phím mũi tên (`Left`/`Right`/`Up`/`Down`), `Home`/`End`, `PageUp`/`PageDown` khi focus vào thanh trượt.
-   - Hoặc bấm trực tiếp các **Preset**: `0%`, `25%`, `50%`, `75%`, `100%`, `150%`.
-   - Lưu ý: khi kéo lên trên `100%` (tối đa `200%`), nhãn cảnh báo màu vàng xuất hiện để nhắc tín hiệu khuếch đại có thể gây méo tiếng (clipping) tùy nguồn phát.
-3. **Mute / Unmute và Reset:**
-   - Bấm **Mute** để đưa gain về `0%` (trạng thái chuyển sang `Muted`, nhãn nút hiển thị mức cũ ví dụ `Unmute (65%)`).
-   - Bấm **Unmute** để khôi phục ngay mức âm lượng trước khi mute.
-   - Bấm **Reset 100%** để đưa tab về `100%` mà không ngắt capture.
-4. **Điều khiển thêm tab thứ hai (Tab B):**
-   - Chuyển sang Tab B (ví dụ Spotify Web hoặc Google Meet) và bấm icon **TabSound**.
-   - TabSound giữ nguyên âm lượng của Tab A, tạo pipeline độc lập cho Tab B và hiển thị điều khiển cho Tab B ngay trong popup.
-   - Khi bấm ra ngoài để đóng popup, âm lượng đã đặt cho mọi tab vẫn tiếp tục hoạt động bình thường.
-5. **Dừng điều khiển (`Stop control`):**
-   - Bấm **Stop control** để dừng capture, đóng stream/AudioNode và trả âm thanh tab về chế độ phát mặc định của trình duyệt.
-   - Hoặc chỉ cần **đóng tab**: TabSound tự dọn dẹp pipeline và dữ liệu session của tab đó.
+1. **Mở popup TabSound:** Bấm icon **TabSound** trên thanh công cụ — popup hiện ngay toàn bộ các tab web có thể phát âm thanh đang mở trên trình duyệt.
+2. **Nếu tab hiện tại đang phát âm thanh:** TabSound tự bật điều khiển luôn cho tab đó và hiển thị thanh trượt ở `100%`.
+3. **Bật thêm tab khác:**
+   - Nếu tab đó đã được cấp quyền capture trong phiên, bấm **Bật điều khiển** ngay trên dòng của tab đó.
+   - Nếu đó là tab nền chưa từng bấm TabSound lần nào và Chrome yêu cầu user gesture trực tiếp theo quy tắc `activeTab`, popup sẽ hiện nút **Chuyển tới tab để bật** — bấm nút đó để nhảy sang tab tương ứng rồi bấm icon TabSound một lần để kích hoạt.
+4. **Chỉnh âm lượng từng tab:**
+   - Kéo slider `0%–200%` (hoặc bấm các preset `0%`, `25%`, `50%`, `75%`, `100%`, `150%`).
+   - Bấm icon loa bên trái thanh trượt để **Mute/Unmute** (giữ nguyên mức cũ để khôi phục).
+   - Bấm **Reset** để đưa về `100%`, hoặc **Stop** để ngắt capture và trả tab về âm lượng mặc định của trình duyệt.
+5. **Lọc danh sách nhanh:** Chuyển giữa tab **Tất cả tab** và **Đang phát & chỉnh** ở đầu popup.
 
 ---
 
@@ -138,12 +120,11 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 
 | Trạng thái | Ý nghĩa | Hành động khả dụng |
 |---|---|---|
-| `Starting` | Đang khởi tạo `getUserMedia` và kết nối Web Audio graph | Chờ hoàn tất khởi tạo |
-| `Active` | Pipeline đang chạy và phát âm thanh bình thường | Slider, Presets, Mute, Reset 100%, Stop control |
-| `Muted` | Pipeline vẫn giữ kết nối với gain = `0` | Unmute (khôi phục mức cũ), Slider, Presets, Reset, Stop |
-| `Stopped` (`NOT_ENABLED`) | Đã dừng điều khiển thủ công | `Bật lại` hoặc `Close` |
-| `Unsupported` | Trang nội bộ trình duyệt (`chrome://`, `edge://`, Web Store) hoặc tab ẩn danh | `Close` |
-| `Error` | Lỗi capture, lỗi offscreen document hoặc `AudioContext` bị suspended | `Kích hoạt lại audio` / `Retry` (nếu có thể phục hồi) hoặc `Close` |
+| `Chưa bật` (`NOT_ENABLED`) | Tab web hợp lệ sẵn sàng để bật điều khiển | `Bật điều khiển` |
+| `Starting` | Đang khởi tạo `getUserMedia` và kết nối Web Audio graph | Chờ hoàn tất |
+| `Active` | Pipeline đang chạy bình thường | Slider `0–200%`, Presets, Mute, Reset, Stop |
+| `Muted` | Pipeline vẫn hoạt động ở gain = `0` | Unmute (khôi phục mức cũ), Slider, Presets, Reset, Stop |
+| `Error` | Lỗi capture, `AudioContext` suspended, hoặc tab nền cần bấm icon trực tiếp | `Chuyển tới tab để bật` / `Kích hoạt lại audio` / `Thử lại` / `Đóng lỗi` |
 
 ---
 
@@ -151,33 +132,22 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 
 | Tình huống | Nguyên nhân & Cách xử lý |
 |---|---|
-| Hiển thị `Unsupported` | Các trang hệ thống (`chrome://settings`, `edge://extensions`, Chrome Web Store) hoặc tab ẩn danh không được hỗ trợ capture trong MVP. |
-| Thông báo không thể capture audio | Bấm **Retry** hoặc tải lại trang rồi bấm lại icon TabSound trên thanh công cụ để cấp lại user gesture `activeTab`. |
-| `AudioContext` bị tạm dừng (`AUDIO_CONTEXT_SUSPENDED`) | Tương tác trực tiếp trên trang web (click/play) hoặc bấm nút **Kích hoạt lại audio** trong controller. |
-| Tab không có âm thanh (`Chưa phát hiện luồng âm thanh`) | Trang hiện tại chưa phát media track tại thời điểm capture; hãy bật play video/audio trên trang. |
-| Nội dung DRM không điều chỉnh được | Một số luồng phát bảo vệ bản quyền ở cấp trình duyệt/OS có thể hạn chế hoặc từ chối capture. |
+| Không thấy trang `chrome://settings` hay tab ẩn danh | Các trang hệ thống trình duyệt (`chrome://`, `edge://`, Web Store) và tab ẩn danh bị trình duyệt chặn capture nên không đưa vào danh sách điều khiển. |
+| Tab nền báo cần chuyển tab để bật | Do cơ chế bảo mật `activeTab` của Chrome MV3, một tab chưa từng được bấm icon TabSound cần bạn mở tab đó và bấm icon TabSound một lần; bấm nút **Chuyển tới tab để bật** để nhảy nhanh tới tab đó. |
+| `AudioContext` bị tạm dừng (`AUDIO_CONTEXT_SUSPENDED`) | Tương tác trực tiếp trên trang web (click/play) hoặc bấm **Kích hoạt lại audio** ngay trên dòng tab bị lỗi. |
+| Tab báo `Chưa phát hiện luồng âm thanh` | Tab tại thời điểm capture chưa phát track âm thanh; hãy bấm play video/nhạc trên trang đó. |
+| Nội dung DRM không điều chỉnh được | Một số luồng phát bảo vệ bản quyền cấp trình duyệt/OS có thể hạn chế capture. |
 
 ---
 
 ## Phát triển & Kiểm thử
 
 ```bash
-# Chạy Vite watch build khi phát triển
-npm run dev
-
-# Kiểm tra TypeScript strict mode
-npm run typecheck
-
-# Chạy toàn bộ Unit & Integration tests (Vitest)
-npm test
-
-# Build bản production vào dist/
-npm run build
+npm run dev        # Vite watch build khi phát triển
+npm run typecheck  # Kiểm tra TypeScript strict mode
+npm test           # Chạy toàn bộ Unit & Integration tests (Vitest)
+npm run build      # Build bản production vào dist/
 ```
-
-Bộ test tự động bao gồm:
-- **Unit tests (`src/tests/unit/`):** Chuyển đổi gain (`0–200%`), từ chối/clamp giá trị ngoài biên, logic nhớ `lastNonZeroVolume`, state transitions, URL/message validators, và UI tests bằng React Testing Library.
-- **Integration tests (`src/tests/integration/`):** Kiểm chứng `AudioEngine` (cô lập nhiều tab, cleanup khi lỗi/đóng tab, đóng `AudioContext` khi rỗi) và luồng `CaptureManager` / `SessionStore` / `reconcileSessionOnStartup` với mock Chrome & Web Audio APIs.
 
 ---
 
@@ -186,7 +156,7 @@ Bộ test tự động bao gồm:
 ```text
 volume-mixer-extension/
 ├─ public/
-│  ├─ manifest.json               # Chrome Extension Manifest V3
+│  ├─ manifest.json               # Chrome Extension Manifest V3 (action.default_popup + tabs)
 │  └─ icons/                      # Icon extension (16, 32, 48, 128 px)
 ├─ src/
 │  ├─ background/
@@ -203,9 +173,9 @@ volume-mixer-extension/
 │  ├─ controller/
 │  │  ├─ index.html
 │  │  ├─ main.tsx
-│  │  ├─ App.tsx
+│  │  ├─ App.tsx                  # Header lọc tab & danh sách mixer đa tab
 │  │  ├─ hooks/useTabController.ts
-│  │  ├─ components/              # TabHeader, StatusBadge, VolumeSlider, Presets, Mute, Error
+│  │  ├─ components/              # TabMixerItem, StatusBadge
 │  │  └─ styles/app.css
 │  ├─ shared/                     # Types, constants, errors, messages, validators, volume
 │  └─ tests/                      # Unit tests, integration tests và Web Audio mocks
@@ -217,10 +187,10 @@ volume-mixer-extension/
 
 ---
 
-## Giới hạn phiên bản MVP
+## Giới hạn phiên bản hiện tại
 
 - Chưa hỗ trợ tab ẩn danh (`incognito`).
-- Không điều khiển âm lượng ở cấp hệ điều hành Windows/macOS hoặc từng ứng dụng ngoài trình duyệt.
+- Không điều khiển âm lượng ở cấp hệ điều hành Windows/macOS hoặc ứng dụng ngoài trình duyệt.
 - Không tách riêng âm lượng cho từng thẻ `<video>`/`<audio>` bên trong cùng một tab.
-- Trạng thái âm lượng chỉ lưu theo phiên trình duyệt (`chrome.storage.session`), không tự động khôi phục capture sau khi tắt hoàn toàn trình duyệt.
-- Microsoft Edge hoạt động trên cùng kiến trúc Chromium MV3 nhưng cần kiểm thử thực tế trước khi công bố hỗ trợ chính thức.
+- Theo chính sách `activeTab` của Chrome MV3, mỗi tab mới chưa từng kích hoạt TabSound cần có tương tác bấm icon TabSound khi đang ở tab đó một lần đầu tiên; sau đó bạn có thể chỉnh âm lượng tab đó từ bất kỳ tab nào khác trong popup.
+- Trạng thái âm lượng chỉ lưu theo phiên trình duyệt (`chrome.storage.session`).

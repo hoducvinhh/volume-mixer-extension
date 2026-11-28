@@ -133,7 +133,19 @@ describe("Popup Capture lifecycle integration", () => {
     expect(h.isOffscreenOpen()).toBe(true);
     expect((await h.sessionStore.getTabState(1))?.status).toBe("ACTIVE");
 
-    // 2. Re-opening popup on Tab A returns live ACTIVE state without creating duplicate pipeline.
+    // 2. GET_ALL_TAB_STATES returns all live managed pipelines reconciled from Offscreen.
+    const allRes = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "GET_ALL_TAB_STATES",
+      requestId: "all-1",
+    });
+    expect(allRes.ok).toBe(true);
+    if (allRes.ok) {
+      const map = allRes.data as Record<string, { status: string }>;
+      expect(map["1"]?.status).toBe("ACTIVE");
+    }
+
+    // Re-opening popup on Tab A returns live ACTIVE state without creating duplicate pipeline.
     const reopenA = await h.captureManager.handleMessage({
       target: "service-worker",
       type: "GET_TAB_STATE",

@@ -1,6 +1,7 @@
 export type ErrorCode =
   | "UNSUPPORTED_URL"
   | "INCOGNITO_UNSUPPORTED"
+  | "BACKGROUND_TAB_NEEDS_INVOCATION"
   | "STREAM_ID_FAILED"
   | "OFFSCREEN_CREATE_FAILED"
   | "GET_USER_MEDIA_FAILED"
@@ -26,8 +27,13 @@ export const ERROR_CATALOG: Record<ErrorCode, { message: string; recoverable: bo
     message: "TabSound chưa hỗ trợ tab ẩn danh trong phiên bản hiện tại.",
     recoverable: false,
   },
+  BACKGROUND_TAB_NEEDS_INVOCATION: {
+    message:
+      "Chrome yêu cầu chuyển sang tab này và bấm icon TabSound một lần để cấp quyền capture âm thanh.",
+    recoverable: true,
+  },
   STREAM_ID_FAILED: {
-    message: "Không thể capture audio của tab này. Hãy tải lại trang hoặc thử tab khác.",
+    message: "Không thể capture audio của tab này. Hãy tải lại trang hoặc thử lại.",
     recoverable: true,
   },
   OFFSCREEN_CREATE_FAILED: {
@@ -100,7 +106,10 @@ export function toErrorInfo(error: unknown, fallbackCode: ErrorCode = "UNKNOWN_E
 
   if (error instanceof Error) {
     const msg = error.message.toLowerCase();
-    if (error.name === "NotAllowedError" || msg.includes("permission") || msg.includes("active tab")) {
+    if (msg.includes("not been invoked") || msg.includes("active tab") || msg.includes("activetab")) {
+      return getErrorInfo("BACKGROUND_TAB_NEEDS_INVOCATION");
+    }
+    if (error.name === "NotAllowedError" || msg.includes("permission")) {
       return getErrorInfo("STREAM_ID_FAILED");
     }
     if (error.name === "NotSupportedError" || msg.includes("drm") || msg.includes("protected")) {

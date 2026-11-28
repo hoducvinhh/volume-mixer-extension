@@ -59,6 +59,13 @@ describe("validators and error catalog", () => {
 
   it("validates offscreen and service worker message payloads strictly", () => {
     expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "GET_ALL_TAB_STATES",
+        requestId: "r-0",
+      }),
+    ).not.toBeNull();
+    expect(
       validateOffscreenMessage({
         target: "offscreen",
         type: "SET_VOLUME",
