@@ -166,13 +166,16 @@ function makeDefaultState(meta: TabMetadata, overrides?: Partial<TabAudioState>)
   };
 }
 
-function isManagedOrPaused(state: TabAudioState): boolean {
+function isMediaTabRecord(r: BrowserTabRecord): boolean {
   return (
-    state.status === "ACTIVE" ||
-    state.status === "MUTED" ||
-    state.status === "STARTING" ||
-    state.status === "ERROR" ||
-    state.playbackState === "paused"
+    r.audible ||
+    r.state.hasControllableMedia === true ||
+    r.state.status === "ACTIVE" ||
+    r.state.status === "MUTED" ||
+    r.state.status === "STARTING" ||
+    r.state.status === "ERROR" ||
+    r.state.playbackState === "playing" ||
+    r.state.playbackState === "paused"
   );
 }
 
@@ -180,7 +183,7 @@ function sortRecords(a: BrowserTabRecord, b: BrowserTabRecord): number {
   const rank = (r: BrowserTabRecord): number => {
     if (r.state.status === "ACTIVE" || r.state.status === "MUTED") return 0;
     if (r.state.status === "STARTING" || r.state.status === "ERROR") return 1;
-    if (r.audible || r.state.playbackState === "paused") return 2;
+    if (r.audible || r.state.hasControllableMedia || r.state.playbackState !== undefined) return 2;
     if (r.isCurrentWindowActive) return 3;
     return 4;
   };
@@ -224,7 +227,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
   const transportRef = useRef<ControllerTransport>(customTransport ?? createDefaultTransport());
   const [browserTabs, setBrowserTabs] = useState<BrowserTabQueryItem[]>([]);
   const [statesByTab, setStatesByTab] = useState<Record<string, TabAudioState>>({});
-  const [filterMode, setFilterMode] = useState<TabFilterMode>("all");
+  const [filterMode, setFilterMode] = useState<TabFilterMode>("audible");
   const [isLoading, setIsLoading] = useState(true);
   const [busyTabIds, setBusyTabIds] = useState<Set<number>>(new Set());
   const [commandError, setCommandError] = useState<string | null>(null);
@@ -369,14 +372,22 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
 
   const refreshData = useCallback(async () => {
     const transport = transportRef.current;
-    const [queriedTabs, statesRes] = await Promise.all([
-      transport.queryTabs(),
-      transport.sendMessage<Record<string, TabAudioState>>({
-        target: "service-worker",
-        type: "GET_ALL_TAB_STATES",
-        requestId: createRequestId(),
-      }),
-    ]);
+    const queriedTabs = await transport.queryTabs();
+    const probeTabIds = queriedTabs
+      .filter((t) => {
+        if (!isValidTabId(t.id)) return false;
+        const url = t.url ?? t.pendingUrl;
+        if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return false;
+        return isSupportedTabUrl(url, t.incognito).supported;
+      })
+      .map((t) => t.id as number);
+
+    const statesRes = await transport.sendMessage<Record<string, TabAudioState>>({
+      target: "service-worker",
+      type: "GET_ALL_TAB_STATES",
+      requestId: createRequestId(),
+      probeTabIds,
+    });
 
     if (!mountedRef.current) {
       return {
@@ -749,13 +760,13 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
   );
 
   const audibleCount = useMemo(
-    () => tabs.filter((t) => t.audible || isManagedOrPaused(t.state)).length,
+    () => tabs.filter(isMediaTabRecord).length,
     [tabs],
   );
 
   const filteredTabs = useMemo(() => {
     if (filterMode === "audible") {
-      return tabs.filter((t) => t.audible || isManagedOrPaused(t.state));
+      return tabs.filter(isMediaTabRecord);
     }
     return tabs;
   }, [filterMode, tabs]);

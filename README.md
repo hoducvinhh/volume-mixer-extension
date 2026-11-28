@@ -1,6 +1,6 @@
-# TabSound — Per-Tab Volume Controller (v0.4.0)
+# TabSound — Per-Tab Volume Controller (v0.4.1)
 
-**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị toàn bộ các tab có thể phát âm thanh trên trình duyệt ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **đứng ở bất kỳ tab nào và chỉnh âm lượng cũng như Pause/Play (tạm dừng/phát tiếp) trực tiếp cho các tab khác đang nói/phát nhạc mà không cần chuyển sang tab đó**.
+**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị các tab đang có video/audio chạy hoặc tạm dừng ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **đứng ở bất kỳ tab nào và chỉnh âm lượng cũng như Pause/Play (tạm dừng/phát tiếp) trực tiếp cho đúng video/audio đang chạy hoặc tạm dừng ở tab khác mà không cần chuyển sang tab đó**.
 
 ---
 

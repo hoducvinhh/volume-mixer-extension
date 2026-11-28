@@ -3,16 +3,32 @@ import { TabSoundError, toErrorInfo } from "../shared/errors.ts";
 import type { PlaybackState } from "../shared/types.ts";
 
 export type DomScriptCommand =
+  | { op: "probe" }
   | { op: "apply"; volume: number; muted: boolean; timeConstant: number }
   | { op: "playback"; action: "play" | "pause" }
   | { op: "stop" };
 
 export interface DomFrameResult {
   mediaCount: number;
+  controllableCount: number;
+  hasPausedByUs: boolean;
   appliedVolume: number;
   boostLimited: boolean;
   playbackState?: PlaybackState;
   playBlocked?: boolean;
+}
+
+export interface DomFrameInjectionResult {
+  frameId: number;
+  result: DomFrameResult;
+}
+
+export interface DomProbeSummary {
+  mediaCount: number;
+  controllableCount: number;
+  hasControllableMedia: boolean;
+  playbackState?: PlaybackState;
+  primaryPausedFrameId?: number;
 }
 
 export interface DomApplySummary {
@@ -32,21 +48,27 @@ export interface DomAudioApi {
     tabId: number,
     func: (command: DomScriptCommand) => Promise<DomFrameResult>,
     args: [DomScriptCommand],
-  ) => Promise<DomFrameResult[]>;
+    frameIds?: number[],
+  ) => Promise<DomFrameInjectionResult[]>;
   setTabMuted: (tabId: number, muted: boolean) => Promise<void>;
 }
 
 function defaultDomAudioApi(): DomAudioApi {
   return {
-    executeScript: async (tabId, func, args) => {
+    executeScript: async (tabId, func, args, frameIds) => {
+      const target: chrome.scripting.InjectionTarget =
+        frameIds && frameIds.length > 0 ? { tabId, frameIds } : { tabId, allFrames: true };
       const results = await chrome.scripting.executeScript({
-        target: { tabId, allFrames: true },
+        target,
         func,
         args,
       });
       return results
-        .map((r) => r.result)
-        .filter((r): r is DomFrameResult => typeof r === "object" && r !== null);
+        .filter(
+          (r): r is typeof r & { result: DomFrameResult } =>
+            typeof r.result === "object" && r.result !== null,
+        )
+        .map((r) => ({ frameId: r.frameId, result: r.result }));
     },
     setTabMuted: async (tabId, muted) => {
       await chrome.tabs.update(tabId, { muted });
@@ -56,7 +78,7 @@ function defaultDomAudioApi(): DomAudioApi {
 
 /**
  * Self-contained function executed inside target tab frames via chrome.scripting.executeScript.
- * Handles both volume/mute adjustments and play/pause media control.
+ * Strictly controls only active or user-paused media elements (never starting unstarted/next videos).
  */
 export async function runDomVolumeScript(command: DomScriptCommand): Promise<DomFrameResult> {
   const GLOBAL_KEY = "__tabSoundDomState";
@@ -71,6 +93,8 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
     entries: WeakMap<HTMLMediaElement, MediaEntry>;
     hookedElements: WeakSet<HTMLMediaElement>;
     pausedElements: HTMLMediaElement[];
+    lastActiveElement?: HTMLMediaElement;
+    eventsAttached: boolean;
     observer?: MutationObserver;
     audioCtx?: AudioContext;
     desiredVolume: number;
@@ -82,15 +106,21 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
   const win = window as unknown as Record<string, FrameState | undefined>;
 
   const collectMediaElements = (root: Document | ShadowRoot): HTMLMediaElement[] => {
-    const found: HTMLMediaElement[] = [];
-    const nodes = root.querySelectorAll("*");
-    found.push(...(Array.from(root.querySelectorAll("audio, video")) as HTMLMediaElement[]));
-    for (const el of nodes) {
-      if (el.shadowRoot) {
-        found.push(...collectMediaElements(el.shadowRoot));
+    const seen = new Set<HTMLMediaElement>();
+    const collectInto = (nodeRoot: Document | ShadowRoot) => {
+      for (const media of Array.from(
+        nodeRoot.querySelectorAll("audio, video"),
+      ) as HTMLMediaElement[]) {
+        seen.add(media);
       }
-    }
-    return found;
+      for (const el of Array.from(nodeRoot.querySelectorAll("*"))) {
+        if (el.shadowRoot) {
+          collectInto(el.shadowRoot);
+        }
+      }
+    };
+    collectInto(root);
+    return Array.from(seen);
   };
 
   const isWebAudioSafe = (el: HTMLMediaElement): boolean => {
@@ -107,11 +137,96 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
     return Boolean(el.crossOrigin);
   };
 
-  const computePlaybackState = (elements: HTMLMediaElement[]): PlaybackState | undefined => {
-    if (elements.length === 0) {
+  const isVisibleOrAudio = (el: HTMLMediaElement): boolean => {
+    if (el.tagName !== "VIDEO") {
+      return true;
+    }
+    if (el.hidden) {
+      return false;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    if ((rect.width > 0 || rect.height > 0) && (rect.width < 60 || rect.height < 40)) {
+      return false;
+    }
+    return true;
+  };
+
+  const isControllableElement = (el: HTMLMediaElement, st: FrameState): boolean => {
+    if (el.ended) {
+      return false;
+    }
+    if (!el.paused && el.readyState >= 1) {
+      return true;
+    }
+    if (st.pausedElements.includes(el) || st.lastActiveElement === el) {
+      return true;
+    }
+    if (el.paused && el.readyState >= 1 && el.currentTime > 0 && isVisibleOrAudio(el)) {
+      return true;
+    }
+    return false;
+  };
+
+  const computePlaybackState = (
+    elements: HTMLMediaElement[],
+    st: FrameState,
+  ): PlaybackState | undefined => {
+    const playing = elements.some((el) => !el.paused && !el.ended && el.readyState >= 1);
+    if (playing) {
+      return "playing";
+    }
+    const hasPausedControllable = elements.some((el) => el.paused && isControllableElement(el, st));
+    if (hasPausedControllable) {
+      return "paused";
+    }
+    return undefined;
+  };
+
+  const pickSinglePlayTarget = (
+    elements: HTMLMediaElement[],
+    st: FrameState,
+  ): HTMLMediaElement | undefined => {
+    // 1. Resume only the last element explicitly paused by TabSound.
+    const pausedByUs = st.pausedElements.filter((el) => el.isConnected && el.paused && !el.ended);
+    if (pausedByUs.length > 0) {
+      return pausedByUs[pausedByUs.length - 1];
+    }
+
+    // 2. Resume the most recently active element observed in this frame.
+    if (st.lastActiveElement && st.lastActiveElement.isConnected && st.lastActiveElement.paused && !st.lastActiveElement.ended) {
+      return st.lastActiveElement;
+    }
+
+    // 3. Otherwise pick at most one element that already started playing (currentTime > 0).
+    const candidates = elements.filter(
+      (el) => el.paused && isControllableElement(el, st),
+    );
+    if (candidates.length === 0) {
       return undefined;
     }
-    return elements.some((el) => !el.paused && !el.ended) ? "playing" : "paused";
+
+    candidates.sort((a, b) => {
+      const score = (el: HTMLMediaElement): number => {
+        let s = 0;
+        if (el.currentTime > 0) s += 1000;
+        if (!el.muted) s += 200;
+        if (el.tagName === "VIDEO") {
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom > 0 && rect.top < window.innerHeight && rect.width > 0) {
+            s += 100;
+          }
+          s += Math.min(99, (rect.width * rect.height) / 10000);
+        }
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    return candidates[0];
   };
 
   if (command.op === "stop") {
@@ -138,7 +253,13 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
       }
       delete win[GLOBAL_KEY];
     }
-    return { mediaCount: 0, appliedVolume: 100, boostLimited: false };
+    return {
+      mediaCount: 0,
+      controllableCount: 0,
+      hasPausedByUs: false,
+      appliedVolume: 100,
+      boostLimited: false,
+    };
   }
 
   let state = win[GLOBAL_KEY];
@@ -147,6 +268,7 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
       entries: new WeakMap<HTMLMediaElement, MediaEntry>(),
       hookedElements: new WeakSet<HTMLMediaElement>(),
       pausedElements: [],
+      eventsAttached: false,
       desiredVolume: command.op === "apply" ? command.volume : 100,
       desiredMuted: command.op === "apply" ? command.muted : false,
       hasVolumeOverride: command.op === "apply",
@@ -160,59 +282,87 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
     state.timeConstant = command.timeConstant;
   }
 
+  if (!state.eventsAttached) {
+    state.eventsAttached = true;
+    const trackEvent = (evt: Event) => {
+      const target = evt.target;
+      if (target instanceof HTMLMediaElement && state) {
+        state.lastActiveElement = target;
+      }
+    };
+    document.addEventListener("play", trackEvent, true);
+    document.addEventListener("pause", trackEvent, true);
+  }
+
   const elements = collectMediaElements(document);
+
+  if (command.op === "probe") {
+    const controllable = elements.filter((el) => isControllableElement(el, state));
+    return {
+      mediaCount: elements.length,
+      controllableCount: controllable.length,
+      hasPausedByUs: state.pausedElements.some(
+        (el) => el.isConnected && el.paused && !el.ended,
+      ),
+      appliedVolume: state.desiredVolume,
+      boostLimited: false,
+      playbackState: computePlaybackState(elements, state),
+    };
+  }
 
   if (command.op === "playback") {
     if (command.action === "pause") {
-      const activeElements = elements.filter((el) => !el.paused && !el.ended);
+      const activeElements = elements.filter((el) => !el.paused && !el.ended && el.readyState >= 1);
       for (const el of activeElements) {
+        state.lastActiveElement = el;
         if (!state.pausedElements.includes(el)) {
           state.pausedElements.push(el);
         }
         el.pause();
       }
+      const controllable = elements.filter((el) => isControllableElement(el, state));
       return {
         mediaCount: elements.length,
+        controllableCount: controllable.length,
+        hasPausedByUs: state.pausedElements.some(
+          (el) => el.isConnected && el.paused && !el.ended,
+        ),
         appliedVolume: state.desiredVolume,
         boostLimited: false,
-        playbackState: computePlaybackState(elements) ?? "paused",
+        playbackState: computePlaybackState(elements, state) ?? "paused",
       };
     }
 
-    // Play / Resume
-    const remembered = state.pausedElements.filter(
-      (el) => el.isConnected && el.paused && !el.ended,
-    );
-    let targets = remembered;
-
-    if (targets.length === 0) {
-      const withSource = elements.filter(
-        (el) =>
-          el.paused &&
-          !el.ended &&
-          (Boolean(el.currentSrc) || Boolean(el.src) || el.srcObject != null || el.readyState >= 1),
-      );
-      targets = withSource.length > 0 ? withSource : elements.filter((el) => el.paused && !el.ended);
-    }
-
+    // Play / Resume: NEVER start another video if one is already playing!
+    const alreadyPlaying = elements.some((el) => !el.paused && !el.ended && el.readyState >= 1);
     let playBlocked = false;
-    for (const el of targets) {
-      try {
-        await el.play();
-      } catch (error) {
-        if (error instanceof Error && error.name === "NotAllowedError") {
-          playBlocked = true;
+
+    if (!alreadyPlaying) {
+      const target = pickSinglePlayTarget(elements, state);
+      if (target) {
+        try {
+          state.lastActiveElement = target;
+          await target.play();
+        } catch (error) {
+          if (error instanceof Error && error.name === "NotAllowedError") {
+            playBlocked = true;
+          }
         }
       }
     }
 
     state.pausedElements = state.pausedElements.filter((el) => el.isConnected && el.paused);
+    const controllable = elements.filter((el) => isControllableElement(el, state));
 
     return {
       mediaCount: elements.length,
+      controllableCount: controllable.length,
+      hasPausedByUs: state.pausedElements.some(
+        (el) => el.isConnected && el.paused && !el.ended,
+      ),
       appliedVolume: state.desiredVolume,
       boostLimited: false,
-      playbackState: computePlaybackState(elements) ?? "paused",
+      playbackState: computePlaybackState(elements, state) ?? "paused",
       playBlocked,
     };
   }
@@ -302,11 +452,16 @@ export async function runDomVolumeScript(command: DomScriptCommand): Promise<Dom
     state.observer.observe(document.documentElement, { childList: true, subtree: true });
   }
 
+  const controllable = elements.filter((el) => isControllableElement(el, state));
   return {
     mediaCount: elements.length,
+    controllableCount: controllable.length,
+    hasPausedByUs: state.pausedElements.some(
+      (el) => el.isConnected && el.paused && !el.ended,
+    ),
     appliedVolume: boostLimited && effectivePercent > 100 ? 100 : effectivePercent,
     boostLimited,
-    playbackState: computePlaybackState(elements),
+    playbackState: computePlaybackState(elements, state),
   };
 }
 
@@ -321,6 +476,39 @@ export class DomAudioManager {
     };
   }
 
+  async probeTab(tabId: number): Promise<DomProbeSummary> {
+    let frameResults: DomFrameInjectionResult[];
+    try {
+      frameResults = await this.api.executeScript(tabId, runDomVolumeScript, [{ op: "probe" }]);
+    } catch {
+      return {
+        mediaCount: 0,
+        controllableCount: 0,
+        hasControllableMedia: false,
+      };
+    }
+
+    const mediaCount = frameResults.reduce((acc, f) => acc + f.result.mediaCount, 0);
+    const controllableCount = frameResults.reduce((acc, f) => acc + f.result.controllableCount, 0);
+    const anyPlaying = frameResults.some((f) => f.result.playbackState === "playing");
+    const anyPausedControllable = frameResults.some(
+      (f) => f.result.playbackState === "paused" && f.result.controllableCount > 0,
+    );
+
+    const pausedByUsFrame = frameResults.find((f) => f.result.hasPausedByUs);
+    const pausedControllableFrame = frameResults.find(
+      (f) => f.result.controllableCount > 0 && f.result.playbackState === "paused",
+    );
+
+    return {
+      mediaCount,
+      controllableCount,
+      hasControllableMedia: controllableCount > 0,
+      playbackState: anyPlaying ? "playing" : anyPausedControllable ? "paused" : undefined,
+      primaryPausedFrameId: pausedByUsFrame?.frameId ?? pausedControllableFrame?.frameId,
+    };
+  }
+
   async applyVolume(
     tabId: number,
     volume: number,
@@ -329,7 +517,7 @@ export class DomAudioManager {
     const effectivePercent = muted ? 0 : volume;
     await this.api.setTabMuted(tabId, effectivePercent === 0).catch(() => undefined);
 
-    let frameResults: DomFrameResult[];
+    let frameResults: DomFrameInjectionResult[];
     try {
       frameResults = await this.api.executeScript(tabId, runDomVolumeScript, [
         {
@@ -347,11 +535,15 @@ export class DomAudioManager {
       throw new TabSoundError(info.code, info.message);
     }
 
-    const mediaCount = frameResults.reduce((acc, r) => acc + r.mediaCount, 0);
-    const boostLimited = frameResults.some((r) => r.boostLimited);
-    const anyPlaying = frameResults.some((r) => r.playbackState === "playing");
-    const playbackState: PlaybackState | undefined =
-      mediaCount > 0 ? (anyPlaying ? "playing" : "paused") : undefined;
+    const mediaCount = frameResults.reduce((acc, f) => acc + f.result.mediaCount, 0);
+    const boostLimited = frameResults.some((f) => f.result.boostLimited);
+    const anyPlaying = frameResults.some((f) => f.result.playbackState === "playing");
+    const anyPaused = frameResults.some((f) => f.result.playbackState === "paused");
+    const playbackState: PlaybackState | undefined = anyPlaying
+      ? "playing"
+      : anyPaused
+        ? "paused"
+        : undefined;
 
     if (mediaCount === 0 && effectivePercent > 0) {
       throw new TabSoundError("DOM_MEDIA_NOT_FOUND");
@@ -369,30 +561,56 @@ export class DomAudioManager {
     tabId: number,
     action: "play" | "pause",
   ): Promise<DomPlaybackSummary> {
-    let frameResults: DomFrameResult[];
+    if (action === "play") {
+      const probe = await this.probeTab(tabId);
+      if (probe.playbackState === "playing") {
+        return { mediaCount: probe.mediaCount, playbackState: "playing" };
+      }
+      if (probe.primaryPausedFrameId === undefined) {
+        throw new TabSoundError("DOM_MEDIA_NOT_FOUND");
+      }
+
+      let frameResults: DomFrameInjectionResult[];
+      try {
+        frameResults = await this.api.executeScript(
+          tabId,
+          runDomVolumeScript,
+          [{ op: "playback", action: "play" }],
+          [probe.primaryPausedFrameId],
+        );
+      } catch (error) {
+        const info = toErrorInfo(error, "BACKGROUND_TAB_NEEDS_INVOCATION");
+        throw new TabSoundError(info.code, info.message);
+      }
+
+      const anyPlaying = frameResults.some((f) => f.result.playbackState === "playing");
+      const anyBlocked = frameResults.some((f) => f.result.playBlocked);
+      if (!anyPlaying && anyBlocked) {
+        throw new TabSoundError("PLAYBACK_BLOCKED");
+      }
+
+      return {
+        mediaCount: probe.mediaCount,
+        playbackState: anyPlaying ? "playing" : "paused",
+      };
+    }
+
+    let frameResults: DomFrameInjectionResult[];
     try {
       frameResults = await this.api.executeScript(tabId, runDomVolumeScript, [
-        { op: "playback", action },
+        { op: "playback", action: "pause" },
       ]);
     } catch (error) {
       const info = toErrorInfo(error, "BACKGROUND_TAB_NEEDS_INVOCATION");
       throw new TabSoundError(info.code, info.message);
     }
 
-    const mediaCount = frameResults.reduce((acc, r) => acc + r.mediaCount, 0);
+    const mediaCount = frameResults.reduce((acc, f) => acc + f.result.mediaCount, 0);
     if (mediaCount === 0) {
-      throw new TabSoundError(
-        "DOM_MEDIA_NOT_FOUND",
-        "Không tìm thấy trình phát video/audio trên tab này để tạm dừng hoặc phát.",
-      );
+      throw new TabSoundError("DOM_MEDIA_NOT_FOUND");
     }
 
-    const anyPlaying = frameResults.some((r) => r.playbackState === "playing");
-    const anyBlocked = frameResults.some((r) => r.playBlocked);
-    if (action === "play" && !anyPlaying && anyBlocked) {
-      throw new TabSoundError("PLAYBACK_BLOCKED");
-    }
-
+    const anyPlaying = frameResults.some((f) => f.result.playbackState === "playing");
     return {
       mediaCount,
       playbackState: anyPlaying ? "playing" : "paused",
@@ -404,7 +622,6 @@ export class DomAudioManager {
     await this.api
       .executeScript(tabId, runDomVolumeScript, [{ op: "stop" }])
       .catch(() => undefined);
-    // Keep DEFAULT_VOLUME import referenced cleanly if needed by future extensions.
     void DEFAULT_VOLUME;
   }
 }

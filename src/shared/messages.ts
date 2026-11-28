@@ -93,6 +93,7 @@ export interface GetAllTabStatesMessage {
   target: "service-worker";
   type: "GET_ALL_TAB_STATES";
   requestId: string;
+  probeTabIds?: number[];
 }
 
 export interface GetTabStateMessage {

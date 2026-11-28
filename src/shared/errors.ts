@@ -36,7 +36,7 @@ export const ERROR_CATALOG: Record<ErrorCode, { message: string; recoverable: bo
   },
   DOM_MEDIA_NOT_FOUND: {
     message:
-      "Chưa phát hiện thẻ video/audio chuẩn trên tab nền này; bạn vẫn có thể Mute/Unmute hoặc mở tab để dùng TabCapture.",
+      "Không có video/audio nào đang chạy hoặc tạm dừng trên tab này.",
     recoverable: true,
   },
   PLAYBACK_BLOCKED: {

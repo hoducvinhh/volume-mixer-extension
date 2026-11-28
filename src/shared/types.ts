@@ -23,6 +23,7 @@ export interface TabAudioState {
   status: CaptureStatus;
   controlMode?: ControlMode;
   playbackState?: PlaybackState;
+  hasControllableMedia?: boolean;
   boostLimited?: boolean;
   startedAt: number;
   updatedAt: number;

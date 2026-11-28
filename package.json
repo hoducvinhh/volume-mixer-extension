@@ -1,6 +1,6 @@
 {
   "name": "tabsound",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "TabSound - Per-Tab Volume Controller Chrome & Edge Extension (Manifest V3)",
   "type": "module",

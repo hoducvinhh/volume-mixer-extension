@@ -110,7 +110,9 @@ export class CaptureManager {
     });
   }
 
-  private async getAllLiveTabStates(): Promise<Record<string, TabAudioState>> {
+  private async getAllLiveTabStates(
+    probeTabIds?: number[],
+  ): Promise<Record<string, TabAudioState>> {
     const stored = await this.sessionStore.getAllTabStates();
     const livePipelines = await this.offscreen.getPipelineStatus();
     const liveByTab = new Map(livePipelines.map((p) => [p.tabId, p]));
@@ -135,6 +137,35 @@ export class CaptureManager {
     }
 
     await this.sessionStore.replaceAllTabStates(nextStates);
+
+    if (probeTabIds && probeTabIds.length > 0) {
+      const probes = await Promise.all(
+        probeTabIds.map(async (tabId) => [tabId, await this.domAudio.probeTab(tabId)] as const),
+      );
+      const responseStates: Record<string, TabAudioState> = { ...nextStates };
+      for (const [tabId, probe] of probes) {
+        const key = String(tabId);
+        const existing = responseStates[key];
+        if (existing) {
+          responseStates[key] = {
+            ...existing,
+            hasControllableMedia: probe.hasControllableMedia,
+            playbackState: probe.playbackState ?? existing.playbackState,
+          };
+        } else if (probe.hasControllableMedia) {
+          responseStates[key] = this.buildState(
+            { tabId },
+            {
+              status: "NOT_ENABLED",
+              hasControllableMedia: true,
+              playbackState: probe.playbackState,
+            },
+          );
+        }
+      }
+      return responseStates;
+    }
+
     return nextStates;
   }
 
@@ -289,7 +320,7 @@ export class CaptureManager {
   async handleMessage(message: ServiceWorkerIncomingMessage): Promise<CommandResult> {
     switch (message.type) {
       case "GET_ALL_TAB_STATES": {
-        const allStates = await this.getAllLiveTabStates();
+        const allStates = await this.getAllLiveTabStates(message.probeTabIds);
         return okResult(message.requestId, allStates);
       }
 
@@ -456,6 +487,7 @@ export class CaptureManager {
         status: nextFields.isMuted || effectiveVolume === 0 ? "MUTED" : "ACTIVE",
         controlMode: "dom",
         playbackState: summary.playbackState ?? existing?.playbackState,
+        hasControllableMedia: summary.mediaCount > 0 || existing?.hasControllableMedia,
         boostLimited: summary.boostLimited,
         hasAudioTrack: summary.mediaCount > 0,
         startedAt: existing?.startedAt ?? Date.now(),
@@ -498,11 +530,13 @@ export class CaptureManager {
             url: message.tab?.url ?? existing.url,
             faviconUrl: message.tab?.faviconUrl ?? existing.faviconUrl,
             playbackState: summary.playbackState,
+            hasControllableMedia: true,
             updatedAt: Date.now(),
           }
         : this.buildState(message.tab ?? { tabId: message.tabId }, {
             status: "NOT_ENABLED",
             playbackState: summary.playbackState,
+            hasControllableMedia: true,
           });
 
       await this.sessionStore.upsertTabState(nextState);

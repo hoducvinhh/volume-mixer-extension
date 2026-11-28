@@ -100,17 +100,49 @@ function createWiredHarness(options?: {
       _func: unknown,
       [cmd]: [{ op: string; volume?: number; muted?: boolean; action?: "play" | "pause" }],
     ) => {
+      if (cmd.op === "probe") {
+        const isStaticTab = tabId === 99;
+        return [
+          {
+            frameId: 0,
+            result: {
+              mediaCount: isStaticTab ? 0 : 1,
+              controllableCount: isStaticTab ? 0 : 1,
+              hasPausedByUs: false,
+              appliedVolume: 100,
+              boostLimited: false,
+              playbackState: isStaticTab ? undefined : ("playing" as const),
+            },
+          },
+        ];
+      }
       if (cmd.op === "stop") {
         domStopCalls.push(tabId);
-        return [{ mediaCount: 1, appliedVolume: 100, boostLimited: false }];
+        return [
+          {
+            frameId: 0,
+            result: {
+              mediaCount: 1,
+              controllableCount: 1,
+              hasPausedByUs: false,
+              appliedVolume: 100,
+              boostLimited: false,
+            },
+          },
+        ];
       }
       if (cmd.op === "playback") {
         return [
           {
-            mediaCount: 1,
-            appliedVolume: 100,
-            boostLimited: false,
-            playbackState: cmd.action === "pause" ? ("paused" as const) : ("playing" as const),
+            frameId: 0,
+            result: {
+              mediaCount: 1,
+              controllableCount: 1,
+              hasPausedByUs: cmd.action === "pause",
+              appliedVolume: 100,
+              boostLimited: false,
+              playbackState: cmd.action === "pause" ? ("paused" as const) : ("playing" as const),
+            },
           },
         ];
       }
@@ -118,9 +150,20 @@ function createWiredHarness(options?: {
       const muted = Boolean(cmd.muted);
       domAppliedCalls.push({ tabId, volume: vol, muted });
       if (options?.domFrameResult) {
-        return [options.domFrameResult];
+        return [{ frameId: 0, result: options.domFrameResult }];
       }
-      return [{ mediaCount: 1, appliedVolume: muted ? 0 : vol, boostLimited: false }];
+      return [
+        {
+          frameId: 0,
+          result: {
+            mediaCount: 1,
+            controllableCount: 1,
+            hasPausedByUs: false,
+            appliedVolume: muted ? 0 : vol,
+            boostLimited: false,
+          },
+        },
+      ];
     },
   );
 
@@ -253,7 +296,13 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
 
   it("caps reported volume at 100% with boostLimited flag when background DOM blocks >100% boost", async () => {
     const h = createWiredHarness({
-      domFrameResult: { mediaCount: 1, appliedVolume: 100, boostLimited: true },
+      domFrameResult: {
+        mediaCount: 1,
+        controllableCount: 1,
+        hasPausedByUs: false,
+        appliedVolume: 100,
+        boostLimited: true,
+      },
     });
 
     const res = await h.captureManager.handleMessage({
@@ -300,5 +349,23 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
 
     expect(await h.sessionStore.getTabState(3)).toBeUndefined();
     expect((await h.sessionStore.getTabState(4))?.volume).toBe(60);
+  });
+
+  it("probes open tabs and reports only tabs with active/paused controllable media", async () => {
+    const h = createWiredHarness();
+
+    const res = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "GET_ALL_TAB_STATES",
+      requestId: "probe-1",
+      probeTabIds: [5, 99],
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const map = res.data as Record<string, { hasControllableMedia?: boolean }>;
+      expect(map["5"]?.hasControllableMedia).toBe(true);
+      expect(map["99"]).toBeUndefined();
+    }
   });
 });

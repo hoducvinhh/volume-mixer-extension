@@ -45,6 +45,10 @@ export function TabMixerItem({
   const effectivelyMuted = state.isMuted || state.volume === 0;
   const isPlaying =
     state.playbackState !== undefined ? state.playbackState === "playing" : audible;
+  const canTogglePlayback =
+    audible ||
+    state.hasControllableMedia === true ||
+    state.playbackState !== undefined;
   const isBoosted = isManaged && !state.isMuted && state.volume > 100;
 
   const needsInvocation =
@@ -124,11 +128,17 @@ export function TabMixerItem({
           <div className="mixer-slider-row">
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || !canTogglePlayback}
               className={`icon-ctrl-btn ${isPlaying ? "icon-ctrl-btn--playing" : ""}`}
               aria-pressed={isPlaying}
               aria-label={isPlaying ? `Tạm dừng ${displayTitle}` : `Phát ${displayTitle}`}
-              title={isPlaying ? "Tạm dừng (Pause)" : "Phát (Play)"}
+              title={
+                !canTogglePlayback
+                  ? "Không có video/audio đang chạy hoặc tạm dừng"
+                  : isPlaying
+                    ? "Tạm dừng (Pause)"
+                    : "Phát (Play)"
+              }
               onClick={() => onTogglePlayback(tabId, isPlaying ? "pause" : "play")}
             >
               {isPlaying ? (

@@ -55,20 +55,20 @@ export function App({ transport }: AppProps) {
           <button
             type="button"
             role="tab"
+            aria-selected={filterMode === "audible"}
+            className={`filter-btn ${filterMode === "audible" ? "filter-btn--active" : ""}`}
+            onClick={() => setFilterMode("audible")}
+          >
+            Đang chạy / tạm dừng ({audibleCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={filterMode === "all"}
             className={`filter-btn ${filterMode === "all" ? "filter-btn--active" : ""}`}
             onClick={() => setFilterMode("all")}
           >
             Tất cả tab ({tabs.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filterMode === "audible"}
-            className={`filter-btn ${filterMode === "audible" ? "filter-btn--active" : ""}`}
-            onClick={() => setFilterMode("audible")}
-          >
-            Đang phát &amp; chỉnh ({audibleCount})
           </button>
         </div>
       </header>

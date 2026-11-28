@@ -128,7 +128,13 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
 
   switch (raw.type) {
     case "GET_ALL_TAB_STATES":
-      return raw as unknown as ServiceWorkerIncomingMessage;
+      if (
+        raw.probeTabIds === undefined ||
+        (Array.isArray(raw.probeTabIds) && raw.probeTabIds.every(isValidTabId))
+      ) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
     case "GET_TAB_STATE":
       if (isValidTabMetadata(raw.tab)) {
         return raw as unknown as ServiceWorkerIncomingMessage;

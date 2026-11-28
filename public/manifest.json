@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TabSound - Per-Tab Volume Controller",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Control audio volume independently for each browser tab.",
   "minimum_chrome_version": "116",
   "permissions": [

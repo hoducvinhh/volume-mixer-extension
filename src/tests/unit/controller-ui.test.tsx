@@ -38,8 +38,23 @@ function createMixerMockTransport(options: {
 
   const sendMessage = vi.fn(async (msg: ServiceWorkerIncomingMessage) => {
     switch (msg.type) {
-      case "GET_ALL_TAB_STATES":
-        return okResult(msg.requestId, { ...states });
+      case "GET_ALL_TAB_STATES": {
+        const out = { ...states };
+        for (const tabId of msg.probeTabIds ?? []) {
+          const t = options.tabs.find((x) => x.id === tabId);
+          if (t?.audible && !out[String(tabId)]) {
+            out[String(tabId)] = createTabState({
+              tabId,
+              title: t.title,
+              url: t.url,
+              status: "NOT_ENABLED",
+              hasControllableMedia: true,
+              playbackState: "playing",
+            });
+          }
+        }
+        return okResult(msg.requestId, out);
+      }
       case "GET_TAB_STATE":
         return okResult(msg.requestId, states[String(msg.tab.tabId)] ?? null);
       case "START_POPUP_CAPTURE": {
@@ -164,7 +179,7 @@ describe("Multi-Tab Mixer Popup UI", () => {
     cleanup();
   });
 
-  it("lists all audio-capable tabs and controls an unmanaged background tab directly without switching tabs", async () => {
+  it("shows only tabs with running/paused media by default, allows switching to all tabs, and controls background tab without switching", async () => {
     const mock = createMixerMockTransport({
       tabs: [
         {
@@ -207,11 +222,19 @@ describe("Multi-Tab Mixer Popup UI", () => {
 
     render(<App transport={mock.transport} />);
 
-    // Settings & Incognito excluded; active silent Docs & background audible Meet both displayed.
+    // Default filter shows only tabs with running/paused media (Background Meet); Docs hidden until "Tất cả tab".
     expect(await screen.findByText("Background Meet")).toBeInTheDocument();
-    expect(screen.getByText("Google Docs")).toBeInTheDocument();
+    expect(screen.queryByText("Google Docs")).toBeNull();
     expect(screen.queryByText("Settings")).toBeNull();
     expect(screen.queryByText("Incognito Tab")).toBeNull();
+
+    // Switching to "Tất cả tab" reveals Google Docs with playback button disabled (no running/paused media).
+    fireEvent.click(screen.getByRole("tab", { name: /Tất cả tab/i }));
+    expect(screen.getByText("Google Docs")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Phát Google Docs" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Đang chạy \/ tạm dừng/i }));
+    expect(screen.queryByText("Google Docs")).toBeNull();
 
     // Drag slider directly on unmanaged background tab (3) without switching tabs!
     const slider = screen.getByRole("slider", { name: "Âm lượng Background Meet" });
