@@ -44,6 +44,8 @@ export async function reconcileSessionOnStartup(deps: LifecycleDependencies): Pr
       (state.status === "ACTIVE" || state.status === "MUTED")
     ) {
       nextStates[key] = state;
+    } else if (state.status === "NOT_ENABLED" && state.playbackState !== undefined) {
+      nextStates[key] = state;
     } else if (state.status === "ACTIVE" || state.status === "MUTED" || state.status === "STARTING") {
       continue;
     } else {
@@ -66,6 +68,7 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
       changeInfo.title === undefined &&
       changeInfo.favIconUrl === undefined &&
       changeInfo.url === undefined &&
+      changeInfo.audible === undefined &&
       changeInfo.status !== "complete"
     ) {
       return;
@@ -111,6 +114,7 @@ export function registerTabLifecycleListeners(deps: LifecycleDependencies): void
         title: tab.title ?? existing.title,
         url: tab.url ?? existing.url,
         faviconUrl: tab.favIconUrl ?? existing.faviconUrl,
+        playbackState: changeInfo.audible === true ? "playing" : existing.playbackState,
         updatedAt: Date.now(),
       };
       await sessionStore.upsertTabState(updated);

@@ -19,6 +19,7 @@ export function App({ transport }: AppProps) {
     enableTab,
     setVolume,
     setMute,
+    setPlayback,
     resetVolume,
     stopCapture,
     resumeAudioContext,
@@ -118,6 +119,9 @@ export function App({ transport }: AppProps) {
               onVolumeChange={setVolume}
               onToggleMute={(id, nextMuted) => {
                 void setMute(id, nextMuted);
+              }}
+              onTogglePlayback={(id, action) => {
+                void setPlayback(id, action);
               }}
               onReset={(id) => {
                 void resetVolume(id);

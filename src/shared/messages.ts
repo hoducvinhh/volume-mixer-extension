@@ -1,5 +1,12 @@
 import type { ErrorCode } from "./errors.ts";
-import type { PipelineStatusInfo, TabAudioState, TabMetadata } from "./types.ts";
+import type {
+  PipelineStatusInfo,
+  PlaybackState,
+  TabAudioState,
+  TabMetadata,
+} from "./types.ts";
+
+export type PlaybackAction = PlaybackState extends infer _ ? "play" | "pause" : never;
 
 export type MessageTarget = "service-worker" | "offscreen" | "controller";
 
@@ -129,6 +136,15 @@ export interface UiResetVolumeMessage {
   tab?: TabMetadata;
 }
 
+export interface UiSetPlaybackMessage {
+  target: "service-worker";
+  type: "SET_PLAYBACK";
+  requestId: string;
+  tabId: number;
+  action: "play" | "pause";
+  tab?: TabMetadata;
+}
+
 export interface UiStopCaptureMessage {
   target: "service-worker";
   type: "STOP_CAPTURE";
@@ -173,6 +189,7 @@ export type ServiceWorkerIncomingMessage =
   | UiSetVolumeMessage
   | UiSetMuteMessage
   | UiResetVolumeMessage
+  | UiSetPlaybackMessage
   | UiStopCaptureMessage
   | UiResumeAudioContextMessage
   | CaptureStartedEvent

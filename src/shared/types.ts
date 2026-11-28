@@ -10,6 +10,8 @@ export type CaptureStatus =
 
 export type ControlMode = "tabCapture" | "dom";
 
+export type PlaybackState = "playing" | "paused";
+
 export interface TabAudioState {
   tabId: number;
   title?: string;
@@ -20,6 +22,7 @@ export interface TabAudioState {
   lastNonZeroVolume: number; // 1..200
   status: CaptureStatus;
   controlMode?: ControlMode;
+  playbackState?: PlaybackState;
   boostLimited?: boolean;
   startedAt: number;
   updatedAt: number;

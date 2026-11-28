@@ -165,6 +165,15 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
         return raw as unknown as ServiceWorkerIncomingMessage;
       }
       return null;
+    case "SET_PLAYBACK":
+      if (
+        isValidTabId(raw.tabId) &&
+        (raw.action === "play" || raw.action === "pause") &&
+        (raw.tab === undefined || isValidTabMetadata(raw.tab))
+      ) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
     case "STOP_CAPTURE":
     case "RESUME_AUDIO_CONTEXT":
     case "PIPELINE_ENDED":

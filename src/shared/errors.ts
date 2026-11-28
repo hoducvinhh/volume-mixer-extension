@@ -3,6 +3,7 @@ export type ErrorCode =
   | "INCOGNITO_UNSUPPORTED"
   | "BACKGROUND_TAB_NEEDS_INVOCATION"
   | "DOM_MEDIA_NOT_FOUND"
+  | "PLAYBACK_BLOCKED"
   | "STREAM_ID_FAILED"
   | "OFFSCREEN_CREATE_FAILED"
   | "GET_USER_MEDIA_FAILED"
@@ -36,6 +37,11 @@ export const ERROR_CATALOG: Record<ErrorCode, { message: string; recoverable: bo
   DOM_MEDIA_NOT_FOUND: {
     message:
       "Chưa phát hiện thẻ video/audio chuẩn trên tab nền này; bạn vẫn có thể Mute/Unmute hoặc mở tab để dùng TabCapture.",
+    recoverable: true,
+  },
+  PLAYBACK_BLOCKED: {
+    message:
+      "Trình duyệt chặn tự phát vì tab chưa được tương tác trực tiếp; hãy mở tab đó một lần để phát.",
     recoverable: true,
   },
   STREAM_ID_FAILED: {

@@ -109,6 +109,20 @@ function createMixerMockTransport(options: {
         states[String(msg.tabId)] = next;
         return okResult(msg.requestId, next);
       }
+      case "SET_PLAYBACK": {
+        const cur = states[String(msg.tabId)];
+        const next: TabAudioState = createTabState({
+          ...(cur ?? {}),
+          tabId: msg.tabId,
+          title: msg.tab?.title ?? cur?.title ?? `Tab #${msg.tabId}`,
+          volume: cur?.volume ?? 100,
+          isMuted: cur?.isMuted ?? false,
+          status: cur?.status ?? "NOT_ENABLED",
+          playbackState: msg.action === "pause" ? "paused" : "playing",
+        });
+        states[String(msg.tabId)] = next;
+        return okResult(msg.requestId, next);
+      }
       case "STOP_CAPTURE": {
         delete states[String(msg.tabId)];
         return okResult(
@@ -208,6 +222,13 @@ describe("Multi-Tab Mixer Popup UI", () => {
     });
     expect(mock.focusTab).not.toHaveBeenCalled();
     expect(mock.getMediaStreamId).not.toHaveBeenCalled();
+
+    // Pause and resume background tab directly from the popup.
+    fireEvent.click(screen.getByRole("button", { name: "Tạm dừng Background Meet" }));
+    expect(await screen.findByRole("button", { name: "Phát Background Meet" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Phát Background Meet" }));
+    expect(await screen.findByRole("button", { name: "Tạm dừng Background Meet" })).toBeInTheDocument();
   });
 
   it("controls per-tab mute/unmute, presets, boost warning, reset, and stop independently", async () => {

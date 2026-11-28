@@ -11,6 +11,7 @@ interface TabMixerItemProps {
   onEnable: (tabId: number) => void;
   onVolumeChange: (tabId: number, volume: number) => void;
   onToggleMute: (tabId: number, nextMuted: boolean) => void;
+  onTogglePlayback: (tabId: number, action: "play" | "pause") => void;
   onReset: (tabId: number) => void;
   onStop: (tabId: number) => void;
   onResumeAudio: (tabId: number) => void;
@@ -24,6 +25,7 @@ export function TabMixerItem({
   onEnable,
   onVolumeChange,
   onToggleMute,
+  onTogglePlayback,
   onReset,
   onStop,
   onResumeAudio,
@@ -41,11 +43,14 @@ export function TabMixerItem({
   const effectivePercent = state.isMuted ? 0 : state.volume;
   const fillRatio = ((effectivePercent - MIN_VOLUME) / (MAX_VOLUME - MIN_VOLUME)) * 100;
   const effectivelyMuted = state.isMuted || state.volume === 0;
+  const isPlaying =
+    state.playbackState !== undefined ? state.playbackState === "playing" : audible;
   const isBoosted = isManaged && !state.isMuted && state.volume > 100;
 
   const needsInvocation =
     state.status === "ERROR" && state.errorCode === "BACKGROUND_TAB_NEEDS_INVOCATION";
   const isDomNotFound = state.status === "ERROR" && state.errorCode === "DOM_MEDIA_NOT_FOUND";
+  const isPlayBlocked = state.status === "ERROR" && state.errorCode === "PLAYBACK_BLOCKED";
   const isSuspended = state.status === "ERROR" && state.errorCode === "AUDIO_CONTEXT_SUSPENDED";
   const isRecoverable =
     state.status === "ERROR" &&
@@ -89,6 +94,11 @@ export function TabMixerItem({
                 Đang phát
               </span>
             )}
+            {!audible && state.playbackState === "paused" && (
+              <span className="paused-pill" title="Media đang tạm dừng">
+                Tạm dừng
+              </span>
+            )}
             {isCurrentWindowActive && <span className="current-pill">Tab hiện tại</span>}
           </div>
         </div>
@@ -112,6 +122,27 @@ export function TabMixerItem({
       {showMixerControls && (
         <div className="mixer-controls">
           <div className="mixer-slider-row">
+            <button
+              type="button"
+              disabled={isBusy}
+              className={`icon-ctrl-btn ${isPlaying ? "icon-ctrl-btn--playing" : ""}`}
+              aria-pressed={isPlaying}
+              aria-label={isPlaying ? `Tạm dừng ${displayTitle}` : `Phát ${displayTitle}`}
+              title={isPlaying ? "Tạm dừng (Pause)" : "Phát (Play)"}
+              onClick={() => onTogglePlayback(tabId, isPlaying ? "pause" : "play")}
+            >
+              {isPlaying ? (
+                <svg className="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="4" y="3" width="3" height="10" rx="0.8" fill="currentColor" />
+                  <rect x="9" y="3" width="3" height="10" rx="0.8" fill="currentColor" />
+                </svg>
+              ) : (
+                <svg className="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4.5 3.2 12.8 8l-8.3 4.8V3.2Z" fill="currentColor" />
+                </svg>
+              )}
+            </button>
+
             <button
               type="button"
               disabled={isBusy}
@@ -263,6 +294,15 @@ export function TabMixerItem({
                 </button>
               </>
             )}
+            {isPlayBlocked && (
+              <button
+                type="button"
+                className="mini-btn mini-btn--enable"
+                onClick={() => onFocusTab(tabId, windowId)}
+              >
+                Mở tab để phát
+              </button>
+            )}
             {isSuspended && (
               <button
                 type="button"
@@ -273,7 +313,7 @@ export function TabMixerItem({
                 Kích hoạt lại audio
               </button>
             )}
-            {!needsInvocation && !isDomNotFound && isRecoverable && (
+            {!needsInvocation && !isDomNotFound && !isPlayBlocked && isRecoverable && (
               <button
                 type="button"
                 className="mini-btn mini-btn--enable"

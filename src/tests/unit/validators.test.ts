@@ -107,10 +107,30 @@ describe("validators and error catalog", () => {
     expect(
       validateServiceWorkerMessage({
         target: "service-worker",
+        type: "SET_PLAYBACK",
+        requestId: "r-6",
+        tabId: 5,
+        action: "pause",
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
         type: "SET_MUTE",
         requestId: "r-5",
         tabId: 5,
         muted: true,
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "SET_PLAYBACK",
+        requestId: "r-6",
+        tabId: 5,
+        action: "pause",
       }),
     ).not.toBeNull();
 

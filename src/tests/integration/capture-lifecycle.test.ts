@@ -94,19 +94,35 @@ function createWiredHarness(options?: {
     sendMessage: dispatchOffscreen,
   });
 
-  const executeScript = vi.fn(async (tabId: number, _func: unknown, [cmd]: [{ op: string; volume?: number; muted?: boolean }]) => {
-    if (cmd.op === "stop") {
-      domStopCalls.push(tabId);
-      return [{ mediaCount: 1, appliedVolume: 100, boostLimited: false }];
-    }
-    const vol = cmd.volume ?? 100;
-    const muted = Boolean(cmd.muted);
-    domAppliedCalls.push({ tabId, volume: vol, muted });
-    if (options?.domFrameResult) {
-      return [options.domFrameResult];
-    }
-    return [{ mediaCount: 1, appliedVolume: muted ? 0 : vol, boostLimited: false }];
-  });
+  const executeScript = vi.fn(
+    async (
+      tabId: number,
+      _func: unknown,
+      [cmd]: [{ op: string; volume?: number; muted?: boolean; action?: "play" | "pause" }],
+    ) => {
+      if (cmd.op === "stop") {
+        domStopCalls.push(tabId);
+        return [{ mediaCount: 1, appliedVolume: 100, boostLimited: false }];
+      }
+      if (cmd.op === "playback") {
+        return [
+          {
+            mediaCount: 1,
+            appliedVolume: 100,
+            boostLimited: false,
+            playbackState: cmd.action === "pause" ? ("paused" as const) : ("playing" as const),
+          },
+        ];
+      }
+      const vol = cmd.volume ?? 100;
+      const muted = Boolean(cmd.muted);
+      domAppliedCalls.push({ tabId, volume: vol, muted });
+      if (options?.domFrameResult) {
+        return [options.domFrameResult];
+      }
+      return [{ mediaCount: 1, appliedVolume: muted ? 0 : vol, boostLimited: false }];
+    },
+  );
 
   const domAudio = new DomAudioManager({
     executeScript,
@@ -195,6 +211,28 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
     expect(unmuteBg.ok).toBe(true);
     expect((await h.sessionStore.getTabState(2))?.volume).toBe(45);
     expect(h.tabMuteCalls).toContainEqual({ tabId: 2, muted: false });
+
+    // 3b. Pause and resume background tab without touching volume (45%).
+    const pauseBg = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_PLAYBACK",
+      requestId: "bg-pause",
+      tabId: 2,
+      action: "pause",
+    });
+    expect(pauseBg.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(2))?.playbackState).toBe("paused");
+    expect((await h.sessionStore.getTabState(2))?.volume).toBe(45);
+
+    const playBg = await h.captureManager.handleMessage({
+      target: "service-worker",
+      type: "SET_PLAYBACK",
+      requestId: "bg-play",
+      tabId: 2,
+      action: "play",
+    });
+    expect(playBg.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(2))?.playbackState).toBe("playing");
 
     // 4. Stop background tab calls DomAudioManager.stop and clears session.
     const stopBg = await h.captureManager.handleMessage({

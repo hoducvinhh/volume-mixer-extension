@@ -166,15 +166,21 @@ function makeDefaultState(meta: TabMetadata, overrides?: Partial<TabAudioState>)
   };
 }
 
-function isManagedStatus(status: TabAudioState["status"]): boolean {
-  return status === "ACTIVE" || status === "MUTED" || status === "STARTING" || status === "ERROR";
+function isManagedOrPaused(state: TabAudioState): boolean {
+  return (
+    state.status === "ACTIVE" ||
+    state.status === "MUTED" ||
+    state.status === "STARTING" ||
+    state.status === "ERROR" ||
+    state.playbackState === "paused"
+  );
 }
 
 function sortRecords(a: BrowserTabRecord, b: BrowserTabRecord): number {
   const rank = (r: BrowserTabRecord): number => {
     if (r.state.status === "ACTIVE" || r.state.status === "MUTED") return 0;
     if (r.state.status === "STARTING" || r.state.status === "ERROR") return 1;
-    if (r.audible) return 2;
+    if (r.audible || r.state.playbackState === "paused") return 2;
     if (r.isCurrentWindowActive) return 3;
     return 4;
   };
@@ -205,6 +211,7 @@ export interface MultiTabControllerResult {
   enableTab: (tabId: number) => Promise<void>;
   setVolume: (tabId: number, volume: number) => void;
   setMute: (tabId: number, muted: boolean) => Promise<void>;
+  setPlayback: (tabId: number, action: "play" | "pause") => Promise<void>;
   resetVolume: (tabId: number) => Promise<void>;
   stopCapture: (tabId: number) => Promise<void>;
   resumeAudioContext: (tabId: number) => Promise<void>;
@@ -407,7 +414,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         return;
       }
       const next = raw.state;
-      if (next.status === "NOT_ENABLED") {
+      if (next.status === "NOT_ENABLED" && next.playbackState === undefined) {
         setStatesByTab((prev) => {
           const copy = { ...prev };
           delete copy[String(next.tabId)];
@@ -605,6 +612,20 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     [getTabMetaById, runTabAction],
   );
 
+  const setPlayback = useCallback(
+    async (tabId: number, action: "play" | "pause") => {
+      await runTabAction(tabId, {
+        target: "service-worker",
+        type: "SET_PLAYBACK",
+        requestId: createRequestId(),
+        tabId,
+        action,
+        tab: getTabMetaById(tabId),
+      });
+    },
+    [getTabMetaById, runTabAction],
+  );
+
   const resetVolume = useCallback(
     async (tabId: number) => {
       queuedVolumeByTabRef.current.delete(tabId);
@@ -728,13 +749,13 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
   );
 
   const audibleCount = useMemo(
-    () => tabs.filter((t) => t.audible || isManagedStatus(t.state.status)).length,
+    () => tabs.filter((t) => t.audible || isManagedOrPaused(t.state)).length,
     [tabs],
   );
 
   const filteredTabs = useMemo(() => {
     if (filterMode === "audible") {
-      return tabs.filter((t) => t.audible || isManagedStatus(t.state.status));
+      return tabs.filter((t) => t.audible || isManagedOrPaused(t.state));
     }
     return tabs;
   }, [filterMode, tabs]);
@@ -752,6 +773,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
     enableTab,
     setVolume,
     setMute,
+    setPlayback,
     resetVolume,
     stopCapture,
     resumeAudioContext,

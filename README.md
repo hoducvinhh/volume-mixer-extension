@@ -1,6 +1,6 @@
-# TabSound — Per-Tab Volume Controller (v0.3.0)
+# TabSound — Per-Tab Volume Controller (v0.4.0)
 
-**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị toàn bộ các tab có thể phát âm thanh trên trình duyệt ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **đứng ở bất kỳ tab nào và chỉnh âm lượng trực tiếp cho các tab khác đang nói/phát nhạc mà không cần chuyển sang tab đó**.
+**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị toàn bộ các tab có thể phát âm thanh trên trình duyệt ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **đứng ở bất kỳ tab nào và chỉnh âm lượng cũng như Pause/Play (tạm dừng/phát tiếp) trực tiếp cho các tab khác đang nói/phát nhạc mà không cần chuyển sang tab đó**.
 
 ---
 
@@ -38,7 +38,8 @@ TabSound kết hợp **2 chế độ xử lý âm thanh tự động**:
 
 ## Tính năng chính
 
-- **Điều khiển tab nền trực tiếp không cần chuyển tab:** Mở popup từ bất kỳ tab nào, kéo thanh trượt hoặc bấm Mute ngay trên dòng của tab đang nói/phát âm thanh ở nền.
+- **Điều khiển tab nền trực tiếp không cần chuyển tab:** Mở popup từ bất kỳ tab nào, kéo thanh trượt, bấm Mute hoặc **Pause/Play** ngay trên dòng của tab đang phát ở nền.
+- **Điều khiển Pause / Play (Run) từng tab:** Tạm dừng hoặc phát tiếp `<video>` / `<audio>` trên từng tab ngay từ popup mà không làm mất mức âm lượng đã đặt.
 - **Hiển thị toàn bộ tab có thể phát âm thanh trong 1 popup:** Liệt kê tất cả tab web hợp lệ đang mở (`http://`, `https://`, `file://`), tự động đưa tab **đang chỉnh** và **đang phát âm thanh** lên đầu, kèm bộ lọc `Tất cả tab` / `Đang phát & chỉnh`.
 - **Thanh trượt âm lượng `0%–200%` cho từng tab:** Bước chỉnh `1%`, ramp mượt bằng `AudioParam.setTargetAtTime()`, giữ nguyên `lastNonZeroVolume` khi mute, có preset `[0%, 25%, 50%, 75%, 100%, 150%]`, `Reset` về `100%` và `Stop`.
 - **An toàn CORS & Autoplay trên tab nền:** Mức `0%–100%` điều chỉnh qua native `HTMLMediaElement.volume` / `.muted` nên không bao giờ làm im tiếng nhầm do `AudioContext` bị suspend hay nguồn phát cross-origin; chỉ nâng cấp lên `GainNode` khi kéo `>100%` và nguồn phát hợp lệ.

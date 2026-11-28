@@ -44,4 +44,33 @@ describe("runDomVolumeScript in-page controller", () => {
     expect(audio.volume).toBeCloseTo(1.0, 5);
     expect(audio.muted).toBe(false);
   });
+
+  it("pauses playing media elements and resumes the paused elements on play", async () => {
+    const video = document.createElement("video");
+    let paused = false;
+    let pauseCalls = 0;
+    let playCalls = 0;
+
+    Object.defineProperty(video, "paused", { get: () => paused, configurable: true });
+    Object.defineProperty(video, "ended", { value: false, configurable: true });
+    Object.defineProperty(video, "readyState", { value: 4, configurable: true });
+    Object.defineProperty(video, "currentSrc", { value: "https://example.com/v.mp4", configurable: true });
+    video.pause = () => {
+      pauseCalls += 1;
+      paused = true;
+    };
+    video.play = async () => {
+      playCalls += 1;
+      paused = false;
+    };
+    document.body.appendChild(video);
+
+    const pausedRes = await runDomVolumeScript({ op: "playback", action: "pause" });
+    expect(pauseCalls).toBe(1);
+    expect(pausedRes.playbackState).toBe("paused");
+
+    const playRes = await runDomVolumeScript({ op: "playback", action: "play" });
+    expect(playCalls).toBe(1);
+    expect(playRes.playbackState).toBe("playing");
+  });
 });

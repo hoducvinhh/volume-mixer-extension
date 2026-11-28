@@ -123,6 +123,8 @@ export class CaptureManager {
         liveByTab.delete(state.tabId);
       } else if (state.controlMode === "dom" && (state.status === "ACTIVE" || state.status === "MUTED")) {
         nextStates[key] = state;
+      } else if (state.status === "NOT_ENABLED" && state.playbackState !== undefined) {
+        nextStates[key] = state;
       } else if (state.status === "ERROR") {
         nextStates[key] = state;
       }
@@ -306,6 +308,10 @@ export class CaptureManager {
         return this.handleVolumeOrMuteCommand(message);
       }
 
+      case "SET_PLAYBACK": {
+        return this.handlePlaybackCommand(message);
+      }
+
       case "RESUME_AUDIO_CONTEXT": {
         return this.forwardPipelineCommand(message);
       }
@@ -449,6 +455,7 @@ export class CaptureManager {
           effectiveVolume > 0 ? effectiveVolume : nextFields.lastNonZeroVolume,
         status: nextFields.isMuted || effectiveVolume === 0 ? "MUTED" : "ACTIVE",
         controlMode: "dom",
+        playbackState: summary.playbackState ?? existing?.playbackState,
         boostLimited: summary.boostLimited,
         hasAudioTrack: summary.mediaCount > 0,
         startedAt: existing?.startedAt ?? Date.now(),
@@ -474,6 +481,53 @@ export class CaptureManager {
       );
       await this.sessionStore.upsertTabState(errorState);
       await this.pushStateUpdate(errorState);
+      return failResult(message.requestId, info.code, info.message);
+    }
+  }
+
+  private async handlePlaybackCommand(
+    message: Extract<ServiceWorkerIncomingMessage, { type: "SET_PLAYBACK" }>,
+  ): Promise<CommandResult> {
+    const existing = await this.sessionStore.getTabState(message.tabId);
+    try {
+      const summary = await this.domAudio.setPlayback(message.tabId, message.action);
+      const nextState: TabAudioState = existing
+        ? {
+            ...existing,
+            title: message.tab?.title ?? existing.title,
+            url: message.tab?.url ?? existing.url,
+            faviconUrl: message.tab?.faviconUrl ?? existing.faviconUrl,
+            playbackState: summary.playbackState,
+            updatedAt: Date.now(),
+          }
+        : this.buildState(message.tab ?? { tabId: message.tabId }, {
+            status: "NOT_ENABLED",
+            playbackState: summary.playbackState,
+          });
+
+      await this.sessionStore.upsertTabState(nextState);
+      await this.pushStateUpdate(nextState);
+      return okResult(message.requestId, nextState);
+    } catch (error) {
+      const info = toErrorInfo(error, "DOM_MEDIA_NOT_FOUND");
+      const errorState = this.buildState(
+        message.tab ?? { tabId: message.tabId, title: existing?.title, url: existing?.url },
+        {
+          status: existing && (existing.status === "ACTIVE" || existing.status === "MUTED") ? existing.status : "ERROR",
+          volume: existing?.volume ?? DEFAULT_VOLUME,
+          isMuted: existing?.isMuted ?? false,
+          lastNonZeroVolume: existing?.lastNonZeroVolume ?? DEFAULT_VOLUME,
+          controlMode: existing?.controlMode,
+          playbackState: existing?.playbackState,
+          startedAt: existing?.startedAt ?? Date.now(),
+          errorCode: info.code,
+          errorMessage: info.message,
+        },
+      );
+      if (errorState.status === "ERROR") {
+        await this.sessionStore.upsertTabState(errorState);
+        await this.pushStateUpdate(errorState);
+      }
       return failResult(message.requestId, info.code, info.message);
     }
   }
