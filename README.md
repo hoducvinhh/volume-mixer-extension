@@ -182,3 +182,46 @@ Bộ test tự động bao gồm:
 ---
 
 ## Cấu trúc thư mục
+
+```text
+volume-mixer-extension/
+├─ public/
+│  ├─ manifest.json               # Chrome Extension Manifest V3
+│  └─ icons/                      # Icon extension (16, 32, 48, 128 px)
+├─ src/
+│  ├─ background/
+│  │  ├─ service-worker.ts        # Entrypoint lắng nghe action.onClicked & runtime messages
+│  │  ├─ capture-manager.ts       # Điều phối tabCapture, validation và command routing
+│  │  ├─ offscreen-manager.ts     # Quản lý vòng đời singleton Offscreen Document
+│  │  ├─ controller-window-manager.ts # Mở & tái sử dụng cửa sổ controller
+│  │  ├─ session-store.ts         # Wrapper an toàn cho chrome.storage.session
+│  │  └─ tab-lifecycle.ts         # Xử lý tabs.onRemoved, onUpdated, đối soát startup
+│  ├─ offscreen/
+│  │  ├─ offscreen.html
+│  │  ├─ offscreen.ts             # Router nhận lệnh audio từ Service Worker
+│  │  ├─ audio-engine.ts          # Quản lý AudioContext và registry theo tabId
+│  │  └─ audio-pipeline.ts        # MediaStreamAudioSourceNode -> GainNode -> destination
+│  ├─ controller/
+│  │  ├─ index.html
+│  │  ├─ main.tsx
+│  │  ├─ App.tsx
+│  │  ├─ hooks/useTabController.ts
+│  │  ├─ components/              # TabHeader, StatusBadge, VolumeSlider, Presets, Mute, Error
+│  │  └─ styles/app.css
+│  ├─ shared/                     # Types, constants, errors, messages, validators, volume
+│  └─ tests/                      # Unit tests, integration tests và Web Audio mocks
+├─ package.json
+├─ tsconfig.json
+├─ vite.config.ts
+└─ vitest.config.ts
+```
+
+---
+
+## Giới hạn phiên bản MVP
+
+- Chưa hỗ trợ tab ẩn danh (`incognito`).
+- Không điều khiển âm lượng ở cấp hệ điều hành Windows/macOS hoặc từng ứng dụng ngoài trình duyệt.
+- Không tách riêng âm lượng cho từng thẻ `<video>`/`<audio>` bên trong cùng một tab.
+- Trạng thái âm lượng chỉ lưu theo phiên trình duyệt (`chrome.storage.session`), không tự động khôi phục capture sau khi tắt hoàn toàn trình duyệt.
+- Microsoft Edge hoạt động trên cùng kiến trúc Chromium MV3 nhưng cần kiểm thử thực tế trước khi công bố hỗ trợ chính thức.
