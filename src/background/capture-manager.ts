@@ -241,11 +241,11 @@ export class CaptureManager {
       case "STOP_CAPTURE": {
         const result = (await this.offscreen.hasOffscreenDocument())
           ? await this.offscreen.sendCommand<{ stopped: boolean }>({
-              target: "offscreen",
-              type: "STOP_CAPTURE",
-              requestId: message.requestId,
-              tabId: message.tabId,
-            })
+            target: "offscreen",
+            type: "STOP_CAPTURE",
+            requestId: message.requestId,
+            tabId: message.tabId,
+          })
           : okResult(message.requestId, { stopped: true });
 
         if (!result.ok) {
@@ -337,33 +337,33 @@ export class CaptureManager {
     const offscreenCommand =
       message.type === "SET_VOLUME"
         ? {
-            target: "offscreen" as const,
-            type: "SET_VOLUME" as const,
-            requestId: message.requestId,
-            tabId: message.tabId,
-            volume: message.volume,
-          }
+          target: "offscreen" as const,
+          type: "SET_VOLUME" as const,
+          requestId: message.requestId,
+          tabId: message.tabId,
+          volume: message.volume,
+        }
         : message.type === "SET_MUTE"
           ? {
-              target: "offscreen" as const,
-              type: "SET_MUTE" as const,
-              requestId: message.requestId,
-              tabId: message.tabId,
-              muted: message.muted,
-            }
+            target: "offscreen" as const,
+            type: "SET_MUTE" as const,
+            requestId: message.requestId,
+            tabId: message.tabId,
+            muted: message.muted,
+          }
           : message.type === "RESET_VOLUME"
             ? {
-                target: "offscreen" as const,
-                type: "RESET_VOLUME" as const,
-                requestId: message.requestId,
-                tabId: message.tabId,
-              }
+              target: "offscreen" as const,
+              type: "RESET_VOLUME" as const,
+              requestId: message.requestId,
+              tabId: message.tabId,
+            }
             : {
-                target: "offscreen" as const,
-                type: "RESUME_AUDIO_CONTEXT" as const,
-                requestId: message.requestId,
-                tabId: message.tabId,
-              };
+              target: "offscreen" as const,
+              type: "RESUME_AUDIO_CONTEXT" as const,
+              requestId: message.requestId,
+              tabId: message.tabId,
+            };
 
     const result = await this.offscreen.sendCommand<PipelineStatusInfo>(offscreenCommand);
     if (!result.ok) {
