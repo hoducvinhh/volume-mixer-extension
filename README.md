@@ -135,3 +135,28 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 ---
 
 ## Các trạng thái giao diện
+
+| Trạng thái | Ý nghĩa | Hành động khả dụng |
+|---|---|---|
+| `Starting` | Đang khởi tạo `getUserMedia` và kết nối Web Audio graph | Chờ hoàn tất khởi tạo |
+| `Active` | Pipeline đang chạy và phát âm thanh bình thường | Slider, Presets, Mute, Reset 100%, Stop control |
+| `Muted` | Pipeline vẫn giữ kết nối với gain = `0` | Unmute (khôi phục mức cũ), Slider, Presets, Reset, Stop |
+| `Stopped` (`NOT_ENABLED`) | Đã dừng điều khiển thủ công | Bấm icon TabSound trên toolbar để bật lại, hoặc `Close` |
+| `Unsupported` | Trang nội bộ trình duyệt (`chrome://`, `edge://`, Web Store) hoặc tab ẩn danh | `Close` |
+| `Error` | Lỗi capture, lỗi offscreen document hoặc `AudioContext` bị suspended | `Kích hoạt lại audio` / `Retry` (nếu có thể phục hồi) hoặc `Close` |
+
+---
+
+## Xử lý sự cố (Troubleshooting)
+
+| Tình huống | Nguyên nhân & Cách xử lý |
+|---|---|
+| Hiển thị `Unsupported` | Các trang hệ thống (`chrome://settings`, `edge://extensions`, Chrome Web Store) hoặc tab ẩn danh không được hỗ trợ capture trong MVP. |
+| Thông báo không thể capture audio | Bấm **Retry** hoặc tải lại trang rồi bấm lại icon TabSound trên thanh công cụ để cấp lại user gesture `activeTab`. |
+| `AudioContext` bị tạm dừng (`AUDIO_CONTEXT_SUSPENDED`) | Tương tác trực tiếp trên trang web (click/play) hoặc bấm nút **Kích hoạt lại audio** trong controller. |
+| Tab không có âm thanh (`Chưa phát hiện luồng âm thanh`) | Trang hiện tại chưa phát media track tại thời điểm capture; hãy bật play video/audio trên trang. |
+| Nội dung DRM không điều chỉnh được | Một số luồng phát bảo vệ bản quyền ở cấp trình duyệt/OS có thể hạn chế hoặc từ chối capture. |
+
+---
+
+## Phát triển & Kiểm thử
