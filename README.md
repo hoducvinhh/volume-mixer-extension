@@ -35,3 +35,39 @@ TabSound giải quyết bằng cách sử dụng `chrome.tabCapture` để thu l
 ---
 
 ## Tính năng MVP
+
+- **Thanh trượt âm lượng `0%–200%`:** Bước chỉnh `1%`, cập nhật `GainNode` mượt bằng `AudioParam.setTargetAtTime()` để tránh tiếng click/pop, không khởi tạo lại `MediaStream`.
+- **Mute / Unmute tức thì:** Khi mute, hệ thống giữ nguyên capture stream với gain `0` và lưu `lastNonZeroVolume` để khôi phục đúng mức trước đó khi unmute (mặc định `100%` nếu chưa có).
+- **Presets nhanh & Reset:** Hỗ trợ đặt nhanh `0%`, `25%`, `50%`, `75%`, `100%`, `150%` và nút `Reset 100%` (không tắt capture).
+- **Quản lý đồng thời nhiều tab:** Mỗi tab có một audio graph độc lập ánh xạ theo `tabId` trong một `AudioContext` duy nhất.
+- **Một cửa sổ Controller duy nhất:** Bấm icon TabSound trên tab mới sẽ chuyển controller sang hiển thị tab đó (`SELECT_TAB`) thay vì mở thêm cửa sổ trùng lặp. Đóng cửa sổ controller không làm dừng âm thanh đang quản lý.
+- **Tự động giải phóng tài nguyên:** Khi đóng tab (`chrome.tabs.onRemoved`) hoặc bấm `Stop control`, extension dừng mọi `MediaStreamTrack`, ngắt kết nối `AudioNode`, xóa state khỏi `chrome.storage.session` và tự đóng Offscreen Document / `AudioContext` khi không còn tab nào hoạt động.
+
+---
+
+## Kiến trúc kỹ thuật
+
+```mermaid
+flowchart TB
+    U["Người dùng bấm icon TabSound"] --> SW["Extension Service Worker"]
+    SW --> VAL["Kiểm tra tabId, URL & chế độ ẩn danh"]
+    VAL --> CAP["chrome.tabCapture.getMediaStreamId()"]
+    SW --> OFF_MGR["Khởi tạo / tái sử dụng Offscreen Document (USER_MEDIA)"]
+    CAP --> OFF["Offscreen Document (AudioEngine)"]
+    OFF_MGR --> OFF
+    OFF --> GUM["navigator.mediaDevices.getUserMedia(chromeMediaSource: tab)"]
+    GUM --> GRAPH["MediaStreamAudioSourceNode -> GainNode (theo tabId) -> AudioContext.destination"]
+    SW --> STORE["chrome.storage.session"]
+    SW --> UI["Controller Window (React UI)"]
+    UI -->|"SET_VOLUME / SET_MUTE / RESET / STOP"| SW
+```
+
+### Quy ước thiết kế cốt lõi
+
+- **Không dùng `action.default_popup`:** Extension dùng `chrome.action.onClicked` để nhận user gesture hợp lệ của `activeTab` trước khi gọi `chrome.tabCapture.getMediaStreamId()`.
+- **Reason `USER_MEDIA`:** Offscreen Document dùng `reasons: ["USER_MEDIA"]` thay vì `AUDIO_PLAYBACK` để tránh bị Chrome tự đóng khi người dùng mute tab trong thời gian dài.
+- **Không cập nhật UI giả định:** UI chỉ hiển thị trạng thái mới (`Active`, mức `%`, `Muted`) sau khi nhận xác nhận từ Audio Engine qua Service Worker.
+
+---
+
+## Quyền truy cập & Quyền riêng tư
