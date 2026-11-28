@@ -112,3 +112,26 @@ Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong t
 4. Nhấn biểu tượng mảnh ghép (Extensions) trên thanh công cụ và **Pin (Ghim)** **TabSound** để thao tác nhanh.
 
 ### Bước 3: Điều chỉnh âm lượng trên một hoặc nhiều tab
+
+1. **Kích hoạt cho tab đầu tiên (Tab A):**
+   - Mở tab đang phát âm thanh (ví dụ YouTube).
+   - Bấm icon **TabSound** trên thanh công cụ trình duyệt.
+   - Cửa sổ controller (`380x420`) sẽ mở ra ở trạng thái `Starting`, sau đó chuyển sang `Active` với mức mặc định `100%`.
+2. **Chỉnh âm lượng:**
+   - **Kéo thanh slider** từ `0%` đến `200%` hoặc dùng phím mũi tên (`Left`/`Right`/`Up`/`Down`), `Home`/`End`, `PageUp`/`PageDown` khi focus vào thanh trượt.
+   - Hoặc bấm trực tiếp các **Preset**: `0%`, `25%`, `50%`, `75%`, `100%`, `150%`.
+   - Lưu ý: khi kéo lên trên `100%` (tối đa `200%`), nhãn cảnh báo màu vàng xuất hiện để nhắc tín hiệu khuếch đại có thể gây méo tiếng (clipping) tùy nguồn phát.
+3. **Mute / Unmute và Reset:**
+   - Bấm **Mute** để đưa gain về `0%` (trạng thái chuyển sang `Muted`, nhãn nút hiển thị mức cũ ví dụ `Unmute (65%)`).
+   - Bấm **Unmute** để khôi phục ngay mức âm lượng trước khi mute.
+   - Bấm **Reset 100%** để đưa tab về `100%` mà không ngắt capture.
+4. **Điều khiển thêm tab thứ hai (Tab B):**
+   - Chuyển sang Tab B (ví dụ Spotify Web hoặc Google Meet) và bấm icon **TabSound**.
+   - TabSound giữ nguyên âm lượng của Tab A, tạo pipeline độc lập cho Tab B và tự động chuyển cửa sổ controller sang hiển thị Tab B.
+5. **Dừng điều khiển (`Stop control`):**
+   - Bấm **Stop control** để dừng capture, đóng stream/AudioNode và trả âm thanh tab về chế độ phát mặc định của trình duyệt.
+   - Hoặc chỉ cần **đóng tab**: TabSound tự dọn dẹp pipeline và dữ liệu session của tab đó.
+
+---
+
+## Các trạng thái giao diện
