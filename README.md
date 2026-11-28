@@ -87,3 +87,28 @@ flowchart TB
 ---
 
 ## Cài đặt & Sử dụng chi tiết
+
+### Bước 1: Yêu cầu môi trường & Build
+
+- **Node.js** `>= 22` (khuyến nghị Node 24) và **npm**
+- **Google Chrome Desktop** phiên bản `>= 116` (hoặc **Microsoft Edge Chromium** phiên bản tương đương)
+
+```bash
+git clone https://github.com/hoducvinhh/volume-mixer-extension.git
+cd volume-mixer-extension
+npm install
+npm run build
+```
+
+Sau khi build thành công, toàn bộ tệp extension sẵn sàng nằm trong thư mục `dist/`.
+
+### Bước 2: Nạp Unpacked Extension vào trình duyệt
+
+1. Mở trang quản lý tiện ích:
+   - **Chrome:** truy cập `chrome://extensions`
+   - **Edge:** truy cập `edge://extensions`
+2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển).
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) và chọn thư mục **`dist/`** trong dự án.
+4. Nhấn biểu tượng mảnh ghép (Extensions) trên thanh công cụ và **Pin (Ghim)** **TabSound** để thao tác nhanh.
+
+### Bước 3: Điều chỉnh âm lượng trên một hoặc nhiều tab
