@@ -425,7 +425,11 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
         return;
       }
       const next = raw.state;
-      if (next.status === "NOT_ENABLED" && next.playbackState === undefined) {
+      if (
+        next.status === "NOT_ENABLED" &&
+        !next.hasControllableMedia &&
+        next.playbackState === undefined
+      ) {
         setStatesByTab((prev) => {
           const copy = { ...prev };
           delete copy[String(next.tabId)];
@@ -456,6 +460,9 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
             const urlCheck = isSupportedTabUrl(tab.url ?? tab.pendingUrl, tab.incognito);
             if (!urlCheck.supported) return false;
             const existing = serverStates[String(tab.id)];
+            // Only auto-start tabCapture when tab uses raw Web Audio without controllable DOM media,
+            // so YouTube/Facebook/TikTok keep native 2-way slider sync without fullscreen restrictions.
+            if (existing?.hasControllableMedia) return false;
             return !existing || existing.status === "NOT_ENABLED";
           });
 
@@ -662,7 +669,7 @@ export function useTabController(customTransport?: ControllerTransport): MultiTa
           requestId: createRequestId(),
           tabId,
         },
-        true,
+        false,
       );
     },
     [runTabAction],

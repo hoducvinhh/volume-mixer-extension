@@ -21,7 +21,7 @@ const lifecycleDeps = {
   captureManager,
 };
 
-chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
   if (
     typeof rawMessage !== "object" ||
     rawMessage === null ||
@@ -40,7 +40,7 @@ chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
     return false;
   }
 
-  void captureManager.handleMessage(validated).then((result) => {
+  void captureManager.handleMessage(validated, sender.tab?.id).then((result) => {
     sendResponse(result);
   });
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TabSound - Per-Tab Volume Controller",
-  "version": "0.4.1",
-  "description": "Control audio volume independently for each browser tab.",
+  "version": "0.5.0",
+  "description": "Control audio volume independently for each browser tab with two-way platform player sync.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabCapture",
@@ -20,6 +20,22 @@
     "service_worker": "service-worker.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-main.js"],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-isolated.js"],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "world": "ISOLATED"
+    }
+  ],
   "action": {
     "default_title": "TabSound - Control tab volumes",
     "default_popup": "controller/index.html",

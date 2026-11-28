@@ -183,6 +183,17 @@ export interface PipelineEndedEvent {
   tabId: number;
 }
 
+export interface PageMediaSyncEvent {
+  target: "service-worker";
+  type: "PAGE_MEDIA_SYNC";
+  requestId: string;
+  volume: number;
+  rawVolume: number;
+  isMuted: boolean;
+  playbackState?: PlaybackState;
+  hasControllableMedia: boolean;
+}
+
 export type ServiceWorkerIncomingMessage =
   | GetAllTabStatesMessage
   | GetTabStateMessage
@@ -195,7 +206,8 @@ export type ServiceWorkerIncomingMessage =
   | UiResumeAudioContextMessage
   | CaptureStartedEvent
   | CaptureFailedEvent
-  | PipelineEndedEvent;
+  | PipelineEndedEvent
+  | PageMediaSyncEvent;
 
 // Service Worker -> Popup UI events
 export interface TabStateUpdatedEvent {

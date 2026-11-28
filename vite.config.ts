@@ -1,19 +1,23 @@
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { build as viteBuild, defineConfig, type Plugin } from "vite";
+
+const rootDir = import.meta.dirname;
 
 /**
  * Emits built HTML entries at dist/offscreen.html and dist/controller/index.html
- * so manifest and offscreen paths stay clean while keeping src/ layout structured.
+ * and compiles classic IIFE content scripts with zero module imports for MV3.
  */
-function extensionHtmlLayout(): Plugin {
+function extensionLayoutAndContentScripts(): Plugin {
   const pathMap: Record<string, string> = {
     "src/offscreen/offscreen.html": "offscreen.html",
     "src/controller/index.html": "controller/index.html",
   };
 
+  let buildingContent = false;
+
   return {
-    name: "tabsound-extension-html-layout",
+    name: "tabsound-extension-layout",
     enforce: "post",
     generateBundle(_options, bundle) {
       for (const [oldKey, newKey] of Object.entries(pathMap)) {
@@ -28,14 +32,43 @@ function extensionHtmlLayout(): Plugin {
         }
       }
     },
+    async closeBundle() {
+      if (buildingContent) {
+        return;
+      }
+      buildingContent = true;
+      try {
+        for (const entry of [
+          { name: "content-main", path: resolve(rootDir, "src/content/content-main.ts") },
+          { name: "content-isolated", path: resolve(rootDir, "src/content/content-isolated.ts") },
+        ]) {
+          await viteBuild({
+            configFile: false,
+            publicDir: false,
+            logLevel: "silent",
+            build: {
+              outDir: resolve(rootDir, "dist"),
+              emptyOutDir: false,
+              sourcemap: false,
+              lib: {
+                entry: entry.path,
+                name: entry.name.replace(/-/g, "_"),
+                formats: ["iife"],
+                fileName: () => `${entry.name}.js`,
+              },
+            },
+          });
+        }
+      } finally {
+        buildingContent = false;
+      }
+    },
   };
 }
 
-const rootDir = import.meta.dirname;
-
 export default defineConfig({
   base: "/",
-  plugins: [react(), extensionHtmlLayout()],
+  plugins: [react(), extensionLayoutAndContentScripts()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

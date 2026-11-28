@@ -110,6 +110,8 @@ function createWiredHarness(options?: {
               controllableCount: isStaticTab ? 0 : 1,
               hasPausedByUs: false,
               appliedVolume: 100,
+              platformVolume: isStaticTab ? undefined : 25,
+              platformMuted: false,
               boostLimited: false,
               playbackState: isStaticTab ? undefined : ("playing" as const),
             },
@@ -169,6 +171,7 @@ function createWiredHarness(options?: {
 
   const domAudio = new DomAudioManager({
     executeScript,
+    ensureIsolatedRelay: async () => undefined,
     setTabMuted: async (tabId, muted) => {
       tabMuteCalls.push({ tabId, muted });
     },
@@ -242,7 +245,8 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
     });
     expect(muteBg.ok).toBe(true);
     expect((await h.sessionStore.getTabState(2))?.status).toBe("MUTED");
-    expect(h.tabMuteCalls).toContainEqual({ tabId: 2, muted: true });
+    expect(h.domAppliedCalls).toContainEqual({ tabId: 2, volume: 0, muted: true });
+    expect(h.tabMuteCalls).toContainEqual({ tabId: 2, muted: false });
 
     const unmuteBg = await h.captureManager.handleMessage({
       target: "service-worker",
@@ -351,7 +355,7 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
     expect((await h.sessionStore.getTabState(4))?.volume).toBe(60);
   });
 
-  it("probes open tabs and reports only tabs with active/paused controllable media", async () => {
+  it("probes open tabs and syncs initial platformVolume and PAGE_MEDIA_SYNC updates", async () => {
     const h = createWiredHarness();
 
     const res = await h.captureManager.handleMessage({
@@ -363,9 +367,30 @@ describe("Dual-engine capture & background DOM lifecycle integration", () => {
 
     expect(res.ok).toBe(true);
     if (res.ok) {
-      const map = res.data as Record<string, { hasControllableMedia?: boolean }>;
+      const map = res.data as Record<string, { hasControllableMedia?: boolean; volume?: number }>;
       expect(map["5"]?.hasControllableMedia).toBe(true);
+      expect(map["5"]?.volume).toBe(25);
       expect(map["99"]).toBeUndefined();
     }
+
+    // Platform page change (e.g. YouTube slider dragged to 72%) updates SessionStore & notifies popup.
+    const syncRes = await h.captureManager.handleMessage(
+      {
+        target: "service-worker",
+        type: "PAGE_MEDIA_SYNC",
+        requestId: "sync-1",
+        volume: 72,
+        rawVolume: 72,
+        isMuted: false,
+        playbackState: "playing",
+        hasControllableMedia: true,
+      },
+      5,
+    );
+    expect(syncRes.ok).toBe(true);
+    expect((await h.sessionStore.getTabState(5))?.volume).toBe(72);
+    expect(
+      h.popupMessages.some((m) => m.type === "TAB_STATE_UPDATED" && m.state.tabId === 5 && m.state.volume === 72),
+    ).toBe(true);
   });
 });

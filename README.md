@@ -1,6 +1,6 @@
-# TabSound — Per-Tab Volume Controller (v0.4.1)
+# TabSound — Per-Tab Volume Controller (v0.5.0)
 
-**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị các tab đang có video/audio chạy hoặc tạm dừng ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **đứng ở bất kỳ tab nào và chỉnh âm lượng cũng như Pause/Play (tạm dừng/phát tiếp) trực tiếp cho đúng video/audio đang chạy hoặc tạm dừng ở tab khác mà không cần chuyển sang tab đó**.
+**TabSound** là browser extension chuẩn **Manifest V3** dành cho **Google Chrome (116+)** và **Microsoft Edge (Chromium)**, hiển thị các tab đang có video/audio chạy hoặc tạm dừng ngay trong **1 popup duy nhất gắn dưới icon extension** — cho phép bạn **chỉnh âm lượng hai chiều đồng bộ 1:1 với thanh trượt của từng nền tảng (YouTube, Facebook, TikTok, HTML5 video/audio)** và **Pause/Play** trực tiếp cho các tab khác mà không cần chuyển sang tab đó.
 
 ---
 
@@ -38,6 +38,10 @@ TabSound kết hợp **2 chế độ xử lý âm thanh tự động**:
 
 ## Tính năng chính
 
+- **Đồng bộ hai chiều với thanh chỉnh âm của từng nền tảng:**
+  - Kéo thanh trượt hoặc bấm Mute trong **TabSound** -> thanh chỉnh âm và icon loa trên **YouTube (`#movie_player`)**, **Facebook**, **TikTok** và các trình phát HTML5 đổi theo tức thì (`0%–100%`).
+  - Kéo thanh trượt hoặc bấm Mute/phím tắt trực tiếp trên **YouTube / Facebook / TikTok** -> thanh trượt của **TabSound** tự cập nhật theo theo thời gian thực.
+  - Mức `101%–200%` đặt nền tảng ở `100%` và khuếch đại thêm bằng Web Audio `GainNode`.
 - **Điều khiển tab nền trực tiếp không cần chuyển tab:** Mở popup từ bất kỳ tab nào, kéo thanh trượt, bấm Mute hoặc **Pause/Play** ngay trên dòng của tab đang phát ở nền.
 - **Điều khiển Pause / Play (Run) từng tab:** Tạm dừng hoặc phát tiếp `<video>` / `<audio>` trên từng tab ngay từ popup mà không làm mất mức âm lượng đã đặt.
 - **Hiển thị toàn bộ tab có thể phát âm thanh trong 1 popup:** Liệt kê tất cả tab web hợp lệ đang mở (`http://`, `https://`, `file://`), tự động đưa tab **đang chỉnh** và **đang phát âm thanh** lên đầu, kèm bộ lọc `Tất cả tab` / `Đang phát & chỉnh`.

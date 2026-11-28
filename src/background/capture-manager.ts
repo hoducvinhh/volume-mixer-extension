@@ -147,16 +147,21 @@ export class CaptureManager {
         const key = String(tabId);
         const existing = responseStates[key];
         if (existing) {
-          responseStates[key] = {
-            ...existing,
-            hasControllableMedia: probe.hasControllableMedia,
-            playbackState: probe.playbackState ?? existing.playbackState,
-          };
+          const syncedFromPlatform = this.reconcilePlatformProbe(existing, probe);
+          responseStates[key] = syncedFromPlatform;
         } else if (probe.hasControllableMedia) {
+          const vol = probe.platformMuted ? 0 : (probe.platformVolume ?? DEFAULT_VOLUME);
+          const lastNonZero =
+            probe.platformVolume && probe.platformVolume > 0
+              ? probe.platformVolume
+              : DEFAULT_VOLUME;
           responseStates[key] = this.buildState(
             { tabId },
             {
               status: "NOT_ENABLED",
+              volume: vol,
+              isMuted: Boolean(probe.platformMuted || vol === 0),
+              lastNonZeroVolume: lastNonZero,
               hasControllableMedia: true,
               playbackState: probe.playbackState,
             },
@@ -167,6 +172,51 @@ export class CaptureManager {
     }
 
     return nextStates;
+  }
+
+  private reconcilePlatformProbe(
+    existing: TabAudioState,
+    probe: Awaited<ReturnType<DomAudioManager["probeTab"]>>,
+  ): TabAudioState {
+    if (probe.platformVolume === undefined) {
+      return {
+        ...existing,
+        hasControllableMedia: probe.hasControllableMedia || existing.hasControllableMedia,
+        playbackState: probe.playbackState ?? existing.playbackState,
+      };
+    }
+
+    const platformMuted = Boolean(probe.platformMuted);
+    const platformVol = probe.platformVolume;
+
+    // Keep >100% boost if platform itself is still unmuted at 100%.
+    if (existing.volume > 100 && !platformMuted && platformVol === 100) {
+      return {
+        ...existing,
+        hasControllableMedia: probe.hasControllableMedia || existing.hasControllableMedia,
+        playbackState: probe.playbackState ?? existing.playbackState,
+      };
+    }
+
+    const effectiveVol = platformMuted ? 0 : platformVol;
+    const isMuted = platformMuted || effectiveVol === 0;
+    const lastNonZero = platformVol > 0 ? platformVol : existing.lastNonZeroVolume;
+    const nextStatus: CaptureStatus =
+      existing.status === "ACTIVE" || existing.status === "MUTED"
+        ? isMuted
+          ? "MUTED"
+          : "ACTIVE"
+        : existing.status;
+
+    return {
+      ...existing,
+      volume: effectiveVol,
+      isMuted,
+      lastNonZeroVolume: lastNonZero,
+      status: nextStatus,
+      hasControllableMedia: probe.hasControllableMedia || existing.hasControllableMedia,
+      playbackState: probe.playbackState ?? existing.playbackState,
+    };
   }
 
   private async getLiveTabState(tab: TabMetadata): Promise<TabAudioState | null> {
@@ -317,7 +367,10 @@ export class CaptureManager {
     await this.offscreen.closeIfIdle();
   }
 
-  async handleMessage(message: ServiceWorkerIncomingMessage): Promise<CommandResult> {
+  async handleMessage(
+    message: ServiceWorkerIncomingMessage,
+    senderTabId?: number,
+  ): Promise<CommandResult> {
     switch (message.type) {
       case "GET_ALL_TAB_STATES": {
         const allStates = await this.getAllLiveTabStates(message.probeTabIds);
@@ -374,6 +427,8 @@ export class CaptureManager {
           isMuted: false,
           lastNonZeroVolume: DEFAULT_VOLUME,
           status: "NOT_ENABLED",
+          hasControllableMedia: existing?.hasControllableMedia,
+          playbackState: existing?.playbackState,
           startedAt: existing?.startedAt ?? Date.now(),
           updatedAt: Date.now(),
           errorCode: undefined,
@@ -405,6 +460,13 @@ export class CaptureManager {
         }
         await this.offscreen.closeIfIdle();
         return okResult(message.requestId, { acknowledged: true });
+      }
+
+      case "PAGE_MEDIA_SYNC": {
+        if (senderTabId === undefined || senderTabId < 0) {
+          return failResult(message.requestId, "INVALID_PAYLOAD", "Missing sender tabId.");
+        }
+        return this.handlePageMediaSync(message.requestId, senderTabId, message);
       }
 
       case "CAPTURE_STARTED": {
@@ -515,6 +577,64 @@ export class CaptureManager {
       await this.pushStateUpdate(errorState);
       return failResult(message.requestId, info.code, info.message);
     }
+  }
+
+  private async handlePageMediaSync(
+    requestId: string,
+    tabId: number,
+    message: Extract<ServiceWorkerIncomingMessage, { type: "PAGE_MEDIA_SYNC" }>,
+  ): Promise<CommandResult> {
+    const existing = await this.sessionStore.getTabState(tabId);
+    if (!message.isMuted) {
+      await this.domAudio.syncTabMuteFlag(tabId, false);
+    }
+
+    // If tabCapture was active and user changed platform slider directly, keep offscreen gain at 1.0 (100%) to prevent double scaling.
+    const liveOffscreen = await this.offscreen.getPipelineStatus(tabId);
+    if (liveOffscreen && liveOffscreen.volume !== 100) {
+      await this.offscreen.sendCommand({
+        target: "offscreen",
+        type: "RESET_VOLUME",
+        requestId: createRequestId(),
+        tabId,
+      });
+    }
+
+    const isMuted = message.isMuted || message.volume === 0;
+    const lastNonZero =
+      message.rawVolume > 0
+        ? message.rawVolume
+        : (existing?.lastNonZeroVolume ?? DEFAULT_VOLUME);
+
+    const nextStatus: CaptureStatus =
+      existing && (existing.status === "ACTIVE" || existing.status === "MUTED")
+        ? isMuted
+          ? "MUTED"
+          : "ACTIVE"
+        : isMuted
+          ? "MUTED"
+          : "ACTIVE";
+
+    const updatedState: TabAudioState = {
+      tabId,
+      title: existing?.title,
+      url: existing?.url,
+      faviconUrl: existing?.faviconUrl,
+      volume: isMuted ? 0 : message.volume,
+      isMuted,
+      lastNonZeroVolume: lastNonZero,
+      status: nextStatus,
+      controlMode: liveOffscreen ? "tabCapture" : "dom",
+      playbackState: message.playbackState ?? existing?.playbackState,
+      hasControllableMedia: message.hasControllableMedia || existing?.hasControllableMedia,
+      boostLimited: false,
+      startedAt: existing?.startedAt ?? Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    await this.sessionStore.upsertTabState(updatedState);
+    await this.pushStateUpdate(updatedState);
+    return okResult(requestId, updatedState);
   }
 
   private async handlePlaybackCommand(

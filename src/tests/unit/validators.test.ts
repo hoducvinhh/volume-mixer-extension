@@ -117,6 +117,19 @@ describe("validators and error catalog", () => {
     expect(
       validateServiceWorkerMessage({
         target: "service-worker",
+        type: "PAGE_MEDIA_SYNC",
+        requestId: "r-7",
+        volume: 42,
+        rawVolume: 42,
+        isMuted: false,
+        hasControllableMedia: true,
+        playbackState: "playing",
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
         type: "SET_MUTE",
         requestId: "r-5",
         tabId: 5,
@@ -131,6 +144,19 @@ describe("validators and error catalog", () => {
         requestId: "r-6",
         tabId: 5,
         action: "pause",
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateServiceWorkerMessage({
+        target: "service-worker",
+        type: "PAGE_MEDIA_SYNC",
+        requestId: "r-7",
+        volume: 42,
+        rawVolume: 42,
+        isMuted: false,
+        hasControllableMedia: true,
+        playbackState: "playing",
       }),
     ).not.toBeNull();
 

@@ -187,6 +187,19 @@ export function validateServiceWorkerMessage(raw: unknown): ServiceWorkerIncomin
         return raw as unknown as ServiceWorkerIncomingMessage;
       }
       return null;
+    case "PAGE_MEDIA_SYNC":
+      if (
+        isValidVolume(raw.volume) &&
+        isValidVolume(raw.rawVolume) &&
+        typeof raw.isMuted === "boolean" &&
+        typeof raw.hasControllableMedia === "boolean" &&
+        (raw.playbackState === undefined ||
+          raw.playbackState === "playing" ||
+          raw.playbackState === "paused")
+      ) {
+        return raw as unknown as ServiceWorkerIncomingMessage;
+      }
+      return null;
     case "CAPTURE_STARTED":
       if (isPlainObject(raw.pipeline) && isValidTabId(raw.pipeline.tabId)) {
         return raw as unknown as ServiceWorkerIncomingMessage;

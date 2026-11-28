@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../controller/App.tsx";
 import type {
@@ -315,6 +315,23 @@ describe("Multi-Tab Mixer Popup UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dừng điều khiển YouTube" }));
     expect(await screen.findByText("Sẵn sàng")).toBeInTheDocument();
     expect(screen.getByTestId("volume-readout-20")).toHaveTextContent("100%");
+
+    // Platform -> Extension live sync event updates popup readout immediately.
+    act(() => {
+      mock.emit({
+        target: "controller",
+        type: "TAB_STATE_UPDATED",
+        requestId: "sync-ui",
+        state: createTabState({
+          tabId: 20,
+          title: "Meet",
+          volume: 28,
+          lastNonZeroVolume: 28,
+          status: "ACTIVE",
+        }),
+      });
+    });
+    expect(await screen.findByTestId("volume-readout-20")).toHaveTextContent("28%");
   });
 
   it("offers Mute tab and optional TabCapture jump when a background tab uses raw Web Audio without media tags", async () => {
